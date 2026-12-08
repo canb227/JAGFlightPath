@@ -18,6 +18,19 @@ ns.Ready(function()
         ns.Taxi.SetWindow(not ns.db.window)
         ns.Print("flight master window %s.", OnOff(ns.db.window))
     end)
+    ns.Command("land", "while flying: land at the next flight master on the way (the game's own early landing; works in a macro)", function()
+        if not (UnitOnTaxi and ns.Clean(UnitOnTaxi("player"))) then
+            ns.Print("you're not on a flight.")
+            return
+        end
+        if not TaxiRequestEarlyLanding then
+            ns.Print("this client can't land a flight early.")
+            return
+        end
+        TaxiRequestEarlyLanding()
+        ns.Print("landing at the next stop.")
+        if ns.HUD then ns.HUD.Landing() end
+    end)
     ns.Command("hud", "the time-left bar while flying on or off", function()
         ns.db.hud = not ns.db.hud
         if not ns.db.hud then ns.HUD.Stop() elseif ns.Recorder.Current() then ns.HUD.Start(ns.Recorder.Current()) end
