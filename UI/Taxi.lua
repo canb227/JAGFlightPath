@@ -1,0 +1,497 @@
+-- The flight master. When the game opens its flight map (TAXIMAP_OPENED), every destination is read from the
+-- game's own taxi API (NumTaxiNodes, TaxiNodeGetType, TaxiGetNodeSlot for each hop of its route) and timed
+-- (Core/Estimate.lua). Then, by default, our own window takes the game's place: the game's taxi map art
+-- (SetTaxiMap) with its node icons, each reachable one marked with its time, and beside it a list of every
+-- destination with its time, stops and cost, searchable and sortable. A click on either flies (TakeTaxiNode).
+-- The game's window stays open under ours, see-through (it owns the flight master session: its closing ends it,
+-- Escape closes it, and closing ours closes the session), so nothing of the game's is replaced or written into.
+-- With the window off (`/jagfp window`), the game's own window is used and its node tooltips get the time.
+local _, ns = ...
+local T = {}
+ns.Taxi = T
+
+local MAP = 486                 -- the taxi map art's size in our window
+local ROW = 40
+local ICONS = {
+    CURRENT = "Interface\\TaxiFrame\\UI-Taxi-Icon-Green",
+    REACHABLE = "Interface\\TaxiFrame\\UI-Taxi-Icon-White",
+    DISTANT = "Interface\\TaxiFrame\\UI-Taxi-Icon-Nub",
+    UNREACHABLE = "Interface\\TaxiFrame\\UI-Taxi-Icon-White",
+}
+local LINE_TEXTURE = "Interface\\TaxiFrame\\UI-Taxi-Line"
+
+local slots, currentSlot = {}, nil
+local open = false
+local frame, mapFrame, mapArt, scrollBox, searchBox, footer, sortDropdown
+local nodeButtons, lines = {}, {}
+local gameFrame                 -- the game's own window we sit over, while open
+local hoveredSlot
+
+-- ---- reading the flight master ----------------------------------------------------------------------------
+
+function T.SlotInfo(slot) return slots[slot] end
+function T.IsOpen() return open end
+function T.CurrentID() return currentSlot and slots[currentSlot] and slots[currentSlot].id end
+
+local function SlotIDs()
+    local ids = {}
+    if not (C_TaxiMap and C_TaxiMap.GetAllTaxiNodes and GetTaxiMapID) then return ids end
+    local okMap, mapID = pcall(GetTaxiMapID)
+    mapID = okMap and ns.Clean(mapID)
+    if not mapID then return ids end
+    local ok, nodes = pcall(C_TaxiMap.GetAllTaxiNodes, mapID)
+    if not ok or type(nodes) ~= "table" then return ids end
+    for _, n in ipairs(nodes) do
+        local slot, id = ns.Clean(n.slotIndex), ns.Clean(n.nodeID)
+        if slot and id then ids[slot] = id end
+    end
+    return ids
+end
+
+function T.Scan()
+    wipe(slots)
+    currentSlot = nil
+    local n = ns.Clean(NumTaxiNodes()) or 0
+    local ids = SlotIDs()
+    local unresolved = 0
+    for slot = 1, n do
+        local kind = ns.Clean(TaxiNodeGetType(slot)) or "NONE"
+        local name = ns.Clean(TaxiNodeName(slot))
+        local id = ids[slot] or ns.Estimate.IDForName(name)
+        if not id and kind ~= "NONE" then unresolved = unresolved + 1 end
+        local x, y = TaxiNodePosition(slot)
+        local place, zone = ns.SplitName(name)
+        slots[slot] = { slot = slot, type = kind, name = name, place = place, zone = zone, id = id,
+            x = ns.Clean(x), y = ns.Clean(y) }
+        if kind == "CURRENT" then currentSlot = slot end
+        if kind == "CURRENT" or kind == "REACHABLE" then ns.Known.Learn(id) end
+    end
+    for slot = 1, n do
+        local s = slots[slot]
+        if s.type == "REACHABLE" then
+            s.cost = ns.Clean(TaxiNodeCost(slot))
+            local hops = ns.Clean(GetNumRoutes(slot)) or 0
+            local route, nodes = {}, {}
+            for h = 1, hops do
+                local src = ns.Clean(TaxiGetNodeSlot(slot, h, true))
+                local dst = ns.Clean(TaxiGetNodeSlot(slot, h, false))
+                if h == 1 then nodes[1] = src end
+                nodes[#nodes + 1] = dst
+            end
+            for i, sl in ipairs(nodes) do
+                route[i] = slots[sl] and slots[sl].id
+                if not route[i] then route = nil break end
+            end
+            s.routeSlots, s.hops = nodes, hops
+            if route and #route >= 2 then
+                s.route = route
+                s.est, s.source = ns.Estimate.Time(route)
+                ns.db.routes[route[1] .. ">" .. route[#route]] = ns.Estimate.Key(route)
+                for _, id in ipairs(route) do ns.Known.Learn(id) end
+            end
+        end
+    end
+    ns.db.diag.taxi = { nodes = n, unresolved = unresolved, current = currentSlot and slots[currentSlot].name,
+        mapID = GetTaxiMapID and ns.Clean(select(2, pcall(GetTaxiMapID))) or nil }
+end
+
+-- "~1:23" for an estimate, "1:23" for a time you've flown
+function T.TimeText(est, source)
+    if not est then return "|cff808080?|r" end
+    if source == "recorded" then return ns.Clock(est) end
+    return "|cffc0c0c0~" .. ns.Clock(est) .. "|r"
+end
+
+-- ---- the window --------------------------------------------------------------------------------------------
+
+local function Line(i)
+    local l = lines[i]
+    if l then return l end
+    l = mapFrame:CreateLine(nil, "ARTWORK")
+    l:SetTexture(LINE_TEXTURE)
+    l:SetThickness(20)
+    lines[i] = l
+    return l
+end
+
+local function DrawRoute(slot)
+    local count = 0
+    local function Draw(a, b)
+        local ba, bb = nodeButtons[a], nodeButtons[b]
+        if not (ba and bb and ba:IsShown() and bb:IsShown()) then return end
+        count = count + 1
+        local l = Line(count)
+        l:ClearAllPoints()
+        l:SetStartPoint("CENTER", ba)
+        l:SetEndPoint("CENTER", bb)
+        l:Show()
+    end
+    -- distant nodes only show while a route goes through them
+    for s, b in pairs(nodeButtons) do
+        if slots[s] and slots[s].type == "DISTANT" then b:Hide() end
+    end
+    local info = slot and slots[slot]
+    if info and info.routeSlots then
+        for _, s in ipairs(info.routeSlots) do if nodeButtons[s] then nodeButtons[s]:Show() end end
+        for i = 1, #info.routeSlots - 1 do Draw(info.routeSlots[i], info.routeSlots[i + 1]) end
+    elseif currentSlot then
+        for s, sInfo in pairs(slots) do
+            if sInfo.type == "REACHABLE" and sInfo.hops == 1 then Draw(currentSlot, s) end
+        end
+    end
+    for i = count + 1, #lines do lines[i]:Hide() end
+end
+
+local function NodeTooltip(owner, info)
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(info.place or info.name or "?", 1, 0.82, 0)
+    if info.zone then GameTooltip:AddLine(info.zone, 0.8, 0.8, 0.8) end
+    if info.type == "CURRENT" then
+        GameTooltip:AddLine(TAXINODEYOUAREHERE or "You are here.", 1, 1, 1, true)
+    elseif info.type == "REACHABLE" then
+        local stops = (info.hops or 1) - 1
+        GameTooltip:AddDoubleLine("Flight time", T.TimeText(info.est, info.source), 1, 1, 1, 1, 1, 1)
+        if stops > 0 then
+            GameTooltip:AddDoubleLine("Stops", tostring(stops), 1, 1, 1, 1, 1, 1)
+        end
+        if info.cost and GetCoinTextureString then
+            GameTooltip:AddDoubleLine("Cost", GetCoinTextureString(info.cost), 1, 1, 1, 1, 1, 1)
+        end
+        if info.source ~= "recorded" and info.est then
+            GameTooltip:AddLine("Estimated from the route; learned once you've flown it.", 0.6, 0.6, 0.6, true)
+        end
+    else
+        GameTooltip:AddLine("You can't fly there from here yet.", 1, 0.3, 0.3, true)
+    end
+    GameTooltip:Show()
+end
+
+local function Fly(slot)
+    local info = slots[slot]
+    if info and info.type == "REACHABLE" then TakeTaxiNode(slot) end
+end
+
+local function SetHovered(slot)
+    hoveredSlot = slot
+    DrawRoute(slot)
+    if scrollBox then
+        scrollBox:ForEachFrame(function(row)
+            if row.highlight then row.highlight:SetShown(row.slot == slot) end
+        end)
+    end
+    for s, b in pairs(nodeButtons) do
+        if b.glow then b.glow:SetShown(s == slot) end
+    end
+end
+
+local function NodeButton(slot)
+    local b = nodeButtons[slot]
+    if b then return b end
+    b = CreateFrame("Button", nil, mapFrame)
+    b:SetSize(16, 16)
+    b:SetFrameLevel((mapFrame:GetFrameLevel() or 0) + 5)
+    b:SetHighlightTexture("Interface\\TaxiFrame\\UI-Taxi-Icon-Highlight", "ADD")
+    b.glow = b:CreateTexture(nil, "OVERLAY")
+    b.glow:SetPoint("CENTER")
+    b.glow:SetSize(32, 32)
+    b.glow:SetTexture("Interface\\TaxiFrame\\UI-Taxi-Icon-Highlight")
+    b.glow:SetBlendMode("ADD")
+    b.glow:Hide()
+    b.label = mapFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmallOutline")
+    b.label:SetPoint("TOP", b, "BOTTOM", 0, 1)
+    b:SetScript("OnEnter", function(self)
+        local info = slots[self.slot]
+        if not info then return end
+        NodeTooltip(self, info)
+        if info.type == "REACHABLE" then SetHovered(self.slot) end
+    end)
+    b:SetScript("OnLeave", function(self)
+        if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+        SetHovered(nil)
+    end)
+    b:SetScript("OnClick", function(self) Fly(self.slot) end)
+    b.slot = slot
+    nodeButtons[slot] = b
+    return b
+end
+
+local function LayoutNodes()
+    for _, b in pairs(nodeButtons) do b:Hide() b.label:Hide() end
+    local placed = {}
+    for slot, info in pairs(slots) do
+        if info.type ~= "NONE" and info.x and info.y then
+            local b = NodeButton(slot)
+            local px, py = info.x * MAP, (1 - info.y) * MAP
+            -- keep icons apart, as the game's own map does (Booty Bay's two nodes, ...)
+            for _, p in ipairs(placed) do
+                local dx, dy = px - p[1], py - p[2]
+                local d2 = dx * dx + dy * dy
+                if d2 < 18 * 18 then
+                    local s = d2 > 0 and 18 / math.sqrt(d2) or 18
+                    px, py = p[1] + dx * s, p[2] + dy * s
+                end
+            end
+            placed[#placed + 1] = { px, py }
+            b:ClearAllPoints()
+            b:SetPoint("CENTER", mapFrame, "BOTTOMLEFT", math.floor(px + 0.5), math.floor(py + 0.5))
+            b:SetNormalTexture(ICONS[info.type] or ICONS.REACHABLE)
+            b:SetAlpha(info.type == "UNREACHABLE" and 0.5 or 1)
+            b:SetShown(info.type ~= "DISTANT")
+            if info.type == "REACHABLE" and ns.db.mapTimes ~= false then
+                b.label:SetText(T.TimeText(info.est, info.source))
+                b.label:Show()
+            end
+        end
+    end
+end
+
+-- ---- the destination list ----------------------------------------------------------------------------------
+
+local SORTS = {
+    time = function(a, b)
+        if (a.est ~= nil) ~= (b.est ~= nil) then return a.est ~= nil end
+        if a.est and b.est and a.est ~= b.est then return a.est < b.est end
+        return (a.place or "") < (b.place or "")
+    end,
+    name = function(a, b) return (a.place or "") < (b.place or "") end,
+    zone = function(a, b)
+        if (a.zone or "") ~= (b.zone or "") then return (a.zone or "") < (b.zone or "") end
+        return (a.place or "") < (b.place or "")
+    end,
+}
+local SORT_NAMES = { { "time", "Quickest first" }, { "name", "By name" }, { "zone", "By zone" } }
+
+local function Matches(info, text)
+    if text == "" then return true end
+    local hay = ((info.name or "") .. " " .. (info.zone or "")):lower()
+    return hay:find(text, 1, true) ~= nil
+end
+
+local function InitRow(row, info)
+    if not row.made then
+        row.made = true
+        row:SetHeight(ROW)
+        local hl = row:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        ns.SetArt(hl, "Options_List_Hover", "Interface\\QuestFrame\\UI-QuestTitleHighlight")
+        hl:SetBlendMode("ADD")
+        hl:SetAlpha(0.6)
+        row.highlight = row:CreateTexture(nil, "BACKGROUND")
+        row.highlight:SetAllPoints()
+        ns.SetArt(row.highlight, "Options_List_Active", "Interface\\QuestFrame\\UI-QuestTitleHighlight")
+        row.highlight:SetAlpha(0.35)
+        row.highlight:Hide()
+        row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        row.name:SetPoint("TOPLEFT", 10, -5)
+        row.name:SetPoint("RIGHT", -86, 0)
+        row.name:SetJustifyH("LEFT")
+        row.name:SetWordWrap(false)
+        row.sub = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.sub:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
+        row.sub:SetPoint("RIGHT", -86, 0)
+        row.sub:SetJustifyH("LEFT")
+        row.sub:SetTextColor(0.7, 0.7, 0.7)
+        row.sub:SetWordWrap(false)
+        row.time = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightMedium")
+        row.time:SetPoint("TOPRIGHT", -10, -4)
+        row.time:SetJustifyH("RIGHT")
+        row.cost = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.cost:SetPoint("TOPRIGHT", row.time, "BOTTOMRIGHT", 0, -2)
+        row.cost:SetJustifyH("RIGHT")
+        row:RegisterForClicks("LeftButtonUp")
+        row:SetScript("OnClick", function(self) Fly(self.slot) end)
+        row:SetScript("OnEnter", function(self)
+            SetHovered(self.slot)
+            local b = nodeButtons[self.slot]
+            if b and slots[self.slot] then NodeTooltip(self, slots[self.slot]) end
+        end)
+        row:SetScript("OnLeave", function(self)
+            if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+            SetHovered(nil)
+        end)
+    end
+    row.slot = info.slot
+    row.name:SetText(info.place or info.name or "?")
+    local stops = (info.hops or 1) - 1
+    local sub = info.zone or ""
+    if stops > 0 then sub = sub .. (sub ~= "" and "  |cff808080·|r  " or "") .. (stops == 1 and "1 stop" or stops .. " stops") end
+    row.sub:SetText(sub)
+    row.time:SetText(T.TimeText(info.est, info.source))
+    row.cost:SetText(info.cost and GetCoinTextureString and GetCoinTextureString(info.cost) or "")
+    row.highlight:SetShown(info.slot == hoveredSlot)
+end
+
+function T.RefreshList()
+    if not scrollBox then return end
+    local text = (searchBox and searchBox:GetText() or ""):lower()
+    local list = {}
+    for _, info in pairs(slots) do
+        if info.type == "REACHABLE" and Matches(info, text) then list[#list + 1] = info end
+    end
+    table.sort(list, SORTS[ns.db.sort] or SORTS.time)
+    scrollBox:SetDataProvider(CreateDataProvider(list), ScrollBoxConstants and ScrollBoxConstants.RetainScrollPosition)
+    local recorded, total = 0, 0
+    for _, info in ipairs(list) do
+        total = total + 1
+        if info.source == "recorded" then recorded = recorded + 1 end
+    end
+    if footer then
+        footer:SetFormattedText("%d destinations  |cff808080·|r  %d flown before (exact), the rest |cffc0c0c0~estimated|r",
+            total, recorded)
+    end
+end
+
+local function Build()
+    frame = CreateFrame("Frame", "JAGFlightPathFrame", UIParent, "PortraitFrameTemplate")
+    frame:SetSize(MAP + 20 + 360, MAP + 100)
+    frame:SetToplevel(true)
+    frame:EnableMouse(true)
+    frame:Hide()
+    tinsert(UISpecialFrames, "JAGFlightPathFrame")
+    if frame.SetTitle then frame:SetTitle(FLIGHT_MAP or "Flight Map") end
+
+    local mapInset = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
+    mapInset:SetPoint("TOPLEFT", 6, -64)
+    mapInset:SetSize(MAP + 8, MAP + 8)
+    mapFrame = CreateFrame("Frame", nil, mapInset)
+    mapFrame:SetPoint("TOPLEFT", 4, -4)
+    mapFrame:SetSize(MAP, MAP)
+    mapArt = mapFrame:CreateTexture(nil, "BACKGROUND")
+    mapArt:SetAllPoints()
+
+    local listInset = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
+    listInset:SetPoint("TOPLEFT", mapInset, "TOPRIGHT", 4, 0)
+    listInset:SetPoint("BOTTOMRIGHT", -6, 28)
+
+    searchBox = CreateFrame("EditBox", nil, frame, "SearchBoxTemplate")
+    searchBox:SetSize(200, 20)
+    searchBox:SetPoint("BOTTOMLEFT", listInset, "TOPLEFT", 8, 6)
+    searchBox:HookScript("OnTextChanged", function() T.RefreshList() end)
+
+    local okDrop, drop = pcall(CreateFrame, "DropdownButton", nil, frame, "WowStyle1DropdownTemplate")
+    if okDrop and drop and drop.SetupMenu then
+        sortDropdown = drop
+        drop:SetWidth(140)
+        drop:SetPoint("BOTTOMRIGHT", listInset, "TOPRIGHT", -4, 4)
+        drop:SetupMenu(function(_, root)
+            for _, s in ipairs(SORT_NAMES) do
+                root:CreateRadio(s[2], function() return ns.db.sort == s[1] end,
+                    function() ns.db.sort = s[1] T.RefreshList() end)
+            end
+        end)
+    end
+
+    scrollBox = CreateFrame("Frame", nil, listInset, "WowScrollBoxList")
+    scrollBox:SetPoint("TOPLEFT", 4, -4)
+    scrollBox:SetPoint("BOTTOMRIGHT", -22, 4)
+    local scrollBar = CreateFrame("EventFrame", nil, listInset, "MinimalScrollBar")
+    scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 6, -2)
+    scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", 6, 2)
+    local view = CreateScrollBoxListLinearView()
+    view:SetElementExtent(ROW)
+    view:SetElementInitializer("Button", InitRow)
+    ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, view)
+
+    footer = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    footer:SetPoint("BOTTOMLEFT", 12, 9)
+    footer:SetPoint("BOTTOMRIGHT", -12, 9)
+    footer:SetJustifyH("LEFT")
+
+    frame:SetScript("OnHide", function()
+        SetHovered(nil)
+        if gameFrame then gameFrame:SetAlpha(1) gameFrame = nil end
+        if open then
+            open = false
+            CloseTaxiMap()          -- our window was closed: so is the flight master
+        end
+    end)
+end
+
+-- The game's own flight master window, if it's up (TaxiFrame, or the newer FlightMapFrame).
+local function GameWindow()
+    for _, name in ipairs({ "TaxiFrame", "FlightMapFrame" }) do
+        local f = _G[name]
+        if f and f.IsShown and f:IsShown() then return f end
+    end
+end
+
+local function ShowWindow()
+    if not open then return end
+    if not frame then Build() end
+    gameFrame = GameWindow()
+    frame:ClearAllPoints()
+    if gameFrame then
+        frame:SetPoint("TOPLEFT", gameFrame, "TOPLEFT", 0, 0)
+        frame:SetFrameStrata(gameFrame:GetFrameStrata())
+        frame:SetFrameLevel((gameFrame:GetFrameLevel() or 0) + 50)
+        gameFrame:SetAlpha(0)       -- see-through: ours is in front and takes the mouse
+    else
+        frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116)
+    end
+    if frame.SetPortraitToUnit and UnitExists("npc") then
+        pcall(frame.SetPortraitToUnit, frame, "npc")
+    elseif frame.SetPortraitToAsset then
+        frame:SetPortraitToAsset("Interface\\Icons\\Ability_Mount_Gryphon_01")
+    end
+    local here = currentSlot and slots[currentSlot]
+    if frame.SetTitle then frame:SetTitle(here and (here.place or here.name) or FLIGHT_MAP or "Flight Map") end
+    pcall(SetTaxiMap, mapArt)
+    LayoutNodes()
+    DrawRoute(nil)
+    if searchBox then searchBox:SetText("") end
+    T.RefreshList()
+    frame:Show()
+    ns.db.diag.window = { game = gameFrame and gameFrame:GetName() or "none" }
+end
+
+-- The game's own window, when ours is off: its node tooltips get the time.
+local function HookGameTooltips()
+    if T.hooked or not TaxiNodeOnButtonEnter then return end
+    T.hooked = true
+    hooksecurefunc("TaxiNodeOnButtonEnter", function(button)
+        if ns.db.window or not open then return end
+        local info = slots[button:GetID()]
+        if info and info.type == "REACHABLE" then
+            GameTooltip:AddDoubleLine("Flight time", T.TimeText(info.est, info.source), 1, 1, 1, 1, 1, 1)
+            GameTooltip:Show()
+        end
+    end)
+end
+
+ns.Ready(function()
+    ns.db.mapTimes = ns.db.mapTimes ~= false
+    ns.On("TAXIMAP_OPENED", function(_, system)
+        open = true
+        local ok, err = pcall(T.Scan)
+        if not ok then ns.Break("Flight times", err) end
+        ns.db.diag.taxiSystem = ns.Clean(system)
+        HookGameTooltips()
+        if ns.db.window and not ns.broken.Window then
+            C_Timer.After(0, function()     -- after the game has shown its own window
+                local ok2, err2 = pcall(ShowWindow)
+                if not ok2 then
+                    ns.Break("Window", err2)
+                    if gameFrame then gameFrame:SetAlpha(1) end
+                    if frame then open = false frame:Hide() open = true end
+                end
+            end)
+        end
+    end)
+    ns.On("TAXIMAP_CLOSED", function()
+        open = false
+        if frame and frame:IsShown() then frame:Hide() end
+        if gameFrame then gameFrame:SetAlpha(1) gameFrame = nil end
+    end)
+end)
+
+function T.SetWindow(on)
+    ns.db.window = on
+    if not on and frame and frame:IsShown() then
+        local wasOpen = open
+        open = false                -- hide ours without ending the flight master session
+        frame:Hide()
+        open = wasOpen
+    elseif on and open then
+        ShowWindow()
+    end
+end

@@ -1,0 +1,41 @@
+# Just A Good Flight Path
+
+How long every flight takes, for World of Warcraft: Forever. Part of the Just A Good (JAG) addons.
+
+- **Flight master window**: the game's flight map, with every destination you can reach listed beside it, each
+  with its flight time, stops and cost. Search it, sort it (quickest first, by name or by zone), and click a row or
+  a node on the map to fly. Hovering shows the route.
+- **Time left while flying**: a bar in the game's own timer style under the top of the screen, with where you're
+  going and how long is left. `/jagfp move` to put it somewhere else.
+- **On Just A Good Map** (only if you have it): click a flight point to time flights from it, then hover any
+  other flight point for the time and route from there. With nothing picked, times are from the flight point
+  nearest to you.
+
+Times start as estimates from each flight's real route (its length in the game's own files over the taxi's speed)
+and become exact once you've flown a route: every flight you take is timed and remembered, and the taxi speed is
+fitted to your flights, so the estimates for routes you haven't flown get better too. Estimated times show as
+`~1:23`, flown ones as `1:23`.
+
+## Commands
+
+`/jagfp` (or `/jagflightpath`) lists them:
+
+| Command | What it does |
+|---|---|
+| `/jagfp window` | our flight master window on or off (off: the game's own window, with the time in its tooltips) |
+| `/jagfp hud` | the time-left bar on or off |
+| `/jagfp move` | drag the time-left bar somewhere else; `/jagfp move reset` puts it back |
+| `/jagfp maptimes` | times under the flight map's icons on or off |
+| `/jagfp time crossroads to orgrimmar` | how long a flight takes |
+| `/jagfp stats` | flights recorded, the fitted taxi speed, flight masters known |
+| `/jagfp report` | say in chat how long each flight took against its estimate |
+| `/jagfp forget yes` | forget every recorded time |
+
+## For other addons
+
+The global `JAGFlightPath` has `Estimate(fromNodeID, toNodeID)` (seconds, route, "recorded" or "estimate"),
+`GetOrigin()`, `ToggleOrigin(nodeID)`, `AddTooltipLines(tooltip, nodeID)` and `RegisterCallback(fn)`.
+
+## License
+
+MIT.

@@ -1,0 +1,27 @@
+## Interface: 16001
+## Title: Just A Good Flight Path
+## Notes: How long every flight takes: a flight master window with times, a time-left bar while you fly, and flight times on Just A Good Map.
+## Author: Stephen
+## Version: @project-version@
+## SavedVariables: JAGFlightPathDB
+## SavedVariablesPerCharacter: JAGFlightPathCharDB
+## IconTexture: Interface\Icons\Ability_Mount_Gryphon_01
+## AddonCompartmentFunc: JAGFlightPath_OnCompartmentClick
+## Category: Just A Good Addons
+## X-Brand: Just A Good (JAG)
+## X-Short-Name: JAGFlightPath
+## X-License: MIT
+## X-Website: https://github.com/canb227/JAGFlightPath
+
+Core\Namespace.lua
+Core\Events.lua
+Core\Database.lua
+Core\Slash.lua
+Data\Paths.lua
+Core\Known.lua
+Core\Estimate.lua
+Core\Recorder.lua
+UI\Taxi.lua
+UI\HUD.lua
+Core\API.lua
+JAGFlightPath.lua
