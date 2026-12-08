@@ -92,8 +92,7 @@ local function Refresh()
     if flight.est and flight.est > 0 then
         local remaining = flight.est - elapsed
         bar:SetValue(math.min(1, elapsed / flight.est))
-        if flight.early then left:SetText("Next stop")
-        elseif remaining > 0 then left:SetText(ns.Clock(remaining)) else left:SetText("Landing") end
+        if remaining > 0 then left:SetText(ns.Clock(remaining)) else left:SetText("Landing") end
     else
         bar:SetValue(0)
         left:SetText(ns.Clock(elapsed))
@@ -123,11 +122,6 @@ function H.Stop()
         frame:SetScript("OnUpdate", nil)
         frame:Hide()
     end
-end
-
--- `/jagfp land`: the flight now stops at the next flight master, so its time left no longer holds.
-function H.Landing()
-    if flight then flight.early = true Refresh() end
 end
 
 -- `/jagfp move`: show the bar to drag; again to lock it.
