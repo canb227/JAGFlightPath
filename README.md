@@ -4,11 +4,12 @@ How long every flight takes, for World of Warcraft: Forever. Part of the Just A 
 
 - **Flight master window**: the game's flight map, with every destination you can reach listed beside it, each
   with its flight time, stops and cost. Search it, sort it (quickest first, by name or by zone), and click a row or
-  a node on the map to fly. Hovering shows the route.
+  a node on the map to fly. Hovering shows the way the flight really goes (its own points from the game's files),
+  and with nothing hovered the map shows every direct flight from here.
 - **Time left while flying**: a bar in the game's own timer style under the top of the screen, with where you're
   going and how long is left. `/jagfp move` to put it somewhere else.
 - **On Just A Good Map** (only if you have it): click a flight point to time flights from it, then hover any
-  other flight point for the time and route from there. With nothing picked, times are from the flight point
+  other flight point for the time from there, with the way the flight really goes drawn on the map. With nothing picked, times are from the flight point
   nearest to you.
 
 Times start as estimates from each flight's real route (its length in the game's own files over the taxi's speed)
@@ -34,7 +35,7 @@ fitted to your flights, so the estimates for routes you haven't flown get better
 ## For other addons
 
 The global `JAGFlightPath` has `Estimate(fromNodeID, toNodeID)` (seconds, route, "recorded" or "estimate"),
-`GetOrigin()`, `ToggleOrigin(nodeID)`, `AddTooltipLines(tooltip, nodeID)` and `RegisterCallback(fn)`.
+`RouteLine(route)` (the world points it flies through), `GetOrigin()`, `ToggleOrigin(nodeID)`, `AddTooltipLines(tooltip, nodeID)` and `RegisterCallback(fn)`.
 
 ## License
 

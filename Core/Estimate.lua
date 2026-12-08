@@ -161,3 +161,19 @@ function E.Nearest()
     end
     return best
 end
+
+-- The way a route really goes: its flights' own points (Data/Points.lua) one after another, as world x, y pairs,
+-- and the continent (instance) they're on. nil when a hop has none.
+function E.RouteLine(route)
+    if not route or #route < 2 then return nil end
+    local n = ns.Nodes[route[1]]
+    local out = {}
+    for i = 1, #route - 1 do
+        local from = ns.PathPoints[route[i]]
+        local pts = from and from[route[i + 1]]
+        if not pts then return nil end
+        local start = (#out > 0) and 3 or 1        -- a hop starts where the last one ended
+        for k = start, #pts do out[#out + 1] = pts[k] end
+    end
+    return out, n and n[2]
+end

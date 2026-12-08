@@ -7,6 +7,8 @@
 --   JAGFlightPath.ToggleOrigin(nodeID)  pick a node to time from, or clear it when it's already picked
 --   JAGFlightPath.AddTooltipLines(tooltip, nodeID)  the time from the origin to nodeID, for a pin's tooltip
 --   JAGFlightPath.RegisterCallback(fn)  fn() runs when the picked origin changes
+--   JAGFlightPath.RouteLine(route) -> { x1, y1, x2, y2, ... } world coordinates the flight really follows, and
+--       its continent (instance map ID); nil if unknown
 local _, ns = ...
 
 local API = { version = ns.version, apiVersion = 1 }
@@ -42,6 +44,8 @@ end
 function API.ClearOrigin()
     if picked then picked = nil Changed() end
 end
+
+function API.RouteLine(route) return ns.Estimate.RouteLine(route) end
 
 function API.RegisterCallback(fn) callbacks[#callbacks + 1] = fn end
 

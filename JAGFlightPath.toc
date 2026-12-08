@@ -18,6 +18,7 @@ Core\Events.lua
 Core\Database.lua
 Core\Slash.lua
 Data\Paths.lua
+Data\Points.lua
 Core\Known.lua
 Core\Estimate.lua
 Core\Recorder.lua

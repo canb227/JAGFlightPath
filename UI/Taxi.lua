@@ -1,7 +1,7 @@
 -- The flight master. When the game opens its flight map (TAXIMAP_OPENED), every destination is read from the
 -- game's own taxi API (NumTaxiNodes, TaxiNodeGetType, TaxiGetNodeSlot for each hop of its route) and timed
 -- (Core/Estimate.lua). Then, by default, our own window takes the game's place: the game's taxi map art
--- (SetTaxiMap) with its node icons, each reachable one marked with its time, and beside it a list of every
+-- (SetTaxiMap) with its node icons, each reachable one marked with its time, the way each flight really goes, and beside it a list of every
 -- destination with its time, stops and cost, searchable and sortable. A click on either flies (TakeTaxiNode).
 -- The game's window stays open under ours, see-through (it owns the flight master session: its closing ends it,
 -- Escape closes it, and closing ours closes the session), so nothing of the game's is replaced or written into.
@@ -18,7 +18,6 @@ local ICONS = {
     DISTANT = "Interface\\TaxiFrame\\UI-Taxi-Icon-Nub",
     UNREACHABLE = "Interface\\TaxiFrame\\UI-Taxi-Icon-White",
 }
-local LINE_TEXTURE = "Interface\\TaxiFrame\\UI-Taxi-Line"
 
 local slots, currentSlot = {}, nil
 local open = false
@@ -108,23 +107,93 @@ local function Line(i)
     local l = lines[i]
     if l then return l end
     l = mapFrame:CreateLine(nil, "ARTWORK")
-    l:SetTexture(LINE_TEXTURE)
-    l:SetThickness(20)
     lines[i] = l
     return l
 end
 
+-- World position -> taxi map fraction: fitted (least squares, u and v each linear in world x and y) to where the
+-- game puts this flight master's nodes on its map (TaxiNodePosition) and where they stand in the world (the
+-- start of their flights, Data/Paths.lua). Needs three nodes of this continent that aren't in a line.
+local fit
+local function Solve3(m, r)
+    local function det(a)
+        return a[1][1] * (a[2][2] * a[3][3] - a[2][3] * a[3][2]) - a[1][2] * (a[2][1] * a[3][3] - a[2][3] * a[3][1])
+            + a[1][3] * (a[2][1] * a[3][2] - a[2][2] * a[3][1])
+    end
+    local d = det(m)
+    if math.abs(d) < 1e-9 then return nil end
+    local out = {}
+    for c = 1, 3 do
+        local a = { { m[1][1], m[1][2], m[1][3] }, { m[2][1], m[2][2], m[2][3] }, { m[3][1], m[3][2], m[3][3] } }
+        for row = 1, 3 do a[row][c] = r[row] end
+        out[c] = det(a) / d
+    end
+    return out
+end
+
+local function FitMap()
+    fit = nil
+    local here = currentSlot and slots[currentSlot]
+    local continent = here and here.id and ns.Nodes[here.id] and ns.Nodes[here.id][2]
+    if not continent then return end
+    local m = { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } }
+    local ru, rv, n = { 0, 0, 0 }, { 0, 0, 0 }, 0
+    local ox, oy                                    -- centred on the first node, for a well-conditioned sum
+    for _, info in pairs(slots) do
+        local node = info.id and ns.Nodes[info.id]
+        if node and node[2] == continent and info.x and info.y and info.type ~= "NONE" then
+            ox, oy = ox or node[4], oy or node[5]
+            local row = { (node[4] - ox) / 1000, (node[5] - oy) / 1000, 1 }
+            for i = 1, 3 do
+                for j = 1, 3 do m[i][j] = m[i][j] + row[i] * row[j] end
+                ru[i] = ru[i] + row[i] * info.x
+                rv[i] = rv[i] + row[i] * (1 - info.y)
+            end
+            n = n + 1
+        end
+    end
+    if n < 3 then return end
+    local a, b = Solve3(m, ru), Solve3(m, rv)
+    if a and b then fit = { a = a, b = b, ox = ox, oy = oy, continent = continent } end
+end
+
+local function WorldToMap(wx, wy)
+    local x, y = (wx - fit.ox) / 1000, (wy - fit.oy) / 1000
+    return (fit.a[1] * x + fit.a[2] * y + fit.a[3]) * MAP, (fit.b[1] * x + fit.b[2] * y + fit.b[3]) * MAP
+end
+
+-- The way the route really flies, as lines on our map; or straight from node to node if we can't place it.
+local ROUTE_COLOUR = { 1, 0.82, 0.1, 0.95 }
+local OVERVIEW_COLOUR = { 1, 0.9, 0.6, 0.55 }
 local function DrawRoute(slot)
     local count = 0
-    local function Draw(a, b)
-        local ba, bb = nodeButtons[a], nodeButtons[b]
-        if not (ba and bb and ba:IsShown() and bb:IsShown()) then return end
+    local function Segment(x1, y1, x2, y2, colour, thickness)
         count = count + 1
         local l = Line(count)
         l:ClearAllPoints()
-        l:SetStartPoint("CENTER", ba)
-        l:SetEndPoint("CENTER", bb)
+        l:SetColorTexture(colour[1], colour[2], colour[3], colour[4])
+        l:SetThickness(thickness)
+        l:SetStartPoint("BOTTOMLEFT", mapFrame, x1, y1)
+        l:SetEndPoint("BOTTOMLEFT", mapFrame, x2, y2)
         l:Show()
+    end
+    local function Trace(route, routeSlots, colour, thickness)
+        local pts, continent = ns.Estimate.RouteLine(route)
+        if pts and fit and continent == fit.continent then
+            local px, py = WorldToMap(pts[1], pts[2])
+            for k = 3, #pts - 1, 2 do
+                local x, y = WorldToMap(pts[k], pts[k + 1])
+                Segment(px, py, x, y, colour, thickness)
+                px, py = x, y
+            end
+            return
+        end
+        for i = 1, #(routeSlots or {}) - 1 do
+            local a, b = slots[routeSlots[i]], slots[routeSlots[i + 1]]
+            if a and b and a.x and b.x then
+                Segment(a.x * MAP, (1 - a.y) * MAP, b.x * MAP, (1 - b.y) * MAP, colour, thickness)
+            end
+        end
     end
     -- distant nodes only show while a route goes through them
     for s, b in pairs(nodeButtons) do
@@ -133,10 +202,12 @@ local function DrawRoute(slot)
     local info = slot and slots[slot]
     if info and info.routeSlots then
         for _, s in ipairs(info.routeSlots) do if nodeButtons[s] then nodeButtons[s]:Show() end end
-        for i = 1, #info.routeSlots - 1 do Draw(info.routeSlots[i], info.routeSlots[i + 1]) end
+        Trace(info.route, info.routeSlots, ROUTE_COLOUR, 3)
     elseif currentSlot then
-        for s, sInfo in pairs(slots) do
-            if sInfo.type == "REACHABLE" and sInfo.hops == 1 then Draw(currentSlot, s) end
+        for _, sInfo in pairs(slots) do
+            if sInfo.type == "REACHABLE" and sInfo.hops == 1 then
+                Trace(sInfo.route, sInfo.routeSlots, OVERVIEW_COLOUR, 2)
+            end
         end
     end
     for i = count + 1, #lines do lines[i]:Hide() end
@@ -436,12 +507,13 @@ local function ShowWindow()
     local here = currentSlot and slots[currentSlot]
     if frame.SetTitle then frame:SetTitle(here and (here.place or here.name) or FLIGHT_MAP or "Flight Map") end
     pcall(SetTaxiMap, mapArt)
+    FitMap()
     LayoutNodes()
     DrawRoute(nil)
     if searchBox then searchBox:SetText("") end
     T.RefreshList()
     frame:Show()
-    ns.db.diag.window = { game = gameFrame and gameFrame:GetName() or "none" }
+    ns.db.diag.window = { game = gameFrame and gameFrame:GetName() or "none", fitted = fit ~= nil }
 end
 
 -- The game's own window, when ours is off: its node tooltips get the time.
