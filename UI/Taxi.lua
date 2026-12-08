@@ -417,6 +417,20 @@ local function Build()
     frame:SetSize(MAP + 20 + 360, MAP + 100)
     frame:SetToplevel(true)
     frame:EnableMouse(true)
+    -- drag it anywhere by its title or border; /jagfp window reset puts it back where the game's goes
+    frame:SetMovable(true)
+    frame:SetClampedToScreen(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    frame:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local left, top = self:GetLeft(), self:GetTop()
+        if left and top then
+            ns.db.windowPos = { left, top }
+            self:ClearAllPoints()
+            self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+        end
+    end)
     frame:Hide()
     tinsert(UISpecialFrames, "JAGFlightPathFrame")
     if frame.SetTitle then frame:SetTitle(FLIGHT_MAP or "Flight Map") end
@@ -470,12 +484,33 @@ local function Build()
 
     frame:SetScript("OnHide", function()
         SetHovered(nil)
-        if gameFrame then gameFrame:SetAlpha(1) gameFrame = nil end
+        RestoreGame(gameFrame)
+        gameFrame = nil
         if open then
             open = false
             CloseTaxiMap()          -- our window was closed: so is the flight master
         end
     end)
+end
+
+-- The game's window, while ours is up: see-through and deaf to the mouse (itself and every button on it), so
+-- with ours moved off it, nothing invisible catches clicks. Put back as it was when ours goes.
+local muted = {}
+local function MuteGame(f)
+    f:SetAlpha(0)
+    local function Walk(frame)
+        if frame.IsMouseEnabled and frame:IsMouseEnabled() then
+            muted[#muted + 1] = frame
+            frame:EnableMouse(false)
+        end
+        for _, child in ipairs({ frame:GetChildren() }) do Walk(child) end
+    end
+    Walk(f)
+end
+local function RestoreGame(f)
+    if f then f:SetAlpha(1) end
+    for _, frame in ipairs(muted) do frame:EnableMouse(true) end
+    wipe(muted)
 end
 
 -- The game's own flight master window, if it's up (TaxiFrame, or the newer FlightMapFrame).
@@ -491,13 +526,18 @@ local function ShowWindow()
     if not frame then Build() end
     gameFrame = GameWindow()
     frame:ClearAllPoints()
-    if gameFrame then
-        frame:SetPoint("TOPLEFT", gameFrame, "TOPLEFT", 0, 0)
-        frame:SetFrameStrata(gameFrame:GetFrameStrata())
-        frame:SetFrameLevel((gameFrame:GetFrameLevel() or 0) + 50)
-        gameFrame:SetAlpha(0)       -- see-through: ours is in front and takes the mouse
+    local pos = ns.db.windowPos
+    if type(pos) == "table" and pos[1] and pos[2] then
+        frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos[1], pos[2])     -- where you dragged it
+    elseif gameFrame then
+        frame:SetPoint("TOPLEFT", gameFrame, "TOPLEFT", 0, 0)                -- where the game puts its own
     else
         frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116)
+    end
+    if gameFrame then
+        frame:SetFrameStrata(gameFrame:GetFrameStrata())
+        frame:SetFrameLevel((gameFrame:GetFrameLevel() or 0) + 50)
+        MuteGame(gameFrame)
     end
     if frame.SetPortraitToUnit and UnitExists("npc") then
         pcall(frame.SetPortraitToUnit, frame, "npc")
@@ -543,7 +583,7 @@ ns.Ready(function()
                 local ok2, err2 = pcall(ShowWindow)
                 if not ok2 then
                     ns.Break("Window", err2)
-                    if gameFrame then gameFrame:SetAlpha(1) end
+                    RestoreGame(gameFrame)
                     if frame then open = false frame:Hide() open = true end
                 end
             end)
@@ -552,9 +592,15 @@ ns.Ready(function()
     ns.On("TAXIMAP_CLOSED", function()
         open = false
         if frame and frame:IsShown() then frame:Hide() end
-        if gameFrame then gameFrame:SetAlpha(1) gameFrame = nil end
+        RestoreGame(gameFrame)
+        gameFrame = nil
     end)
 end)
+
+function T.ResetPosition()
+    ns.db.windowPos = nil
+    if frame and frame:IsShown() then ShowWindow() end
+end
 
 function T.SetWindow(on)
     ns.db.window = on

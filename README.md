@@ -23,7 +23,7 @@ fitted to your flights, so the estimates for routes you haven't flown get better
 
 | Command | What it does |
 |---|---|
-| `/jagfp window` | our flight master window on or off (off: the game's own window, with the time in its tooltips) |
+| `/jagfp window` | our flight master window on or off (off: the game's own window, with the time in its tooltips); drag the window by its title or border to move it, `/jagfp window reset` puts it back |
 | `/jagfp hud` | the time-left bar on or off |
 | `/jagfp move` | drag the time-left bar somewhere else; `/jagfp move reset` puts it back |
 | `/jagfp maptimes` | times under the flight map's icons on or off |

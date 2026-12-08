@@ -9,7 +9,12 @@ function JAGFlightPath_OnCompartmentClick()
 end
 
 ns.Ready(function()
-    ns.Command("window", "our flight master window on or off (off: the game's own, with times in its tooltips)", function()
+    ns.Command("window", "our flight master window on or off (off: the game's own, with times in its tooltips); /jagfp window reset puts it back where the game's goes", function(rest)
+        if rest == "reset" then
+            ns.Taxi.ResetPosition()
+            ns.Print("flight master window back in its place.")
+            return
+        end
         ns.Taxi.SetWindow(not ns.db.window)
         ns.Print("flight master window %s.", OnOff(ns.db.window))
     end)
