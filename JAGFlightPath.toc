@@ -15,6 +15,7 @@
 ## X-Website: https://github.com/canb227/JAGFlightPath
 ## X-Curse-Project-ID: 1861289
 
+Libs\JAGVersion.lua
 Core\Namespace.lua
 Core\Events.lua
 Core\Database.lua

@@ -1,5 +1,10 @@
 # Just A Good Flight Path
 
+## Unreleased
+
+- Tells you, with one chat line per addon per session, when a guildmate or group member runs a newer version of
+  a Just A Good addon you have (JAGVersion, shared by all JAG addons).
+
 ## 0.1.0-beta2
 
 - Flight times on Just A Good Map are now this addon's own (needs JAGMap 0.6.0-beta4 or later): click a flight
