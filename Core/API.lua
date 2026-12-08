@@ -1,6 +1,5 @@
--- The public API, for Just A Good Map (and anyone else): the global JAGFlightPath. JAGMap uses it, only when
--- this addon is loaded, to time flights between the flight points on its map: click one to fly from it, hover
--- another for the time.
+-- The public API, the global JAGFlightPath, for anyone who wants flight times. (Just A Good Map's flight points
+-- are done from this side, UI/MapPins.lua, through JAGMap's own JAGMap.FlightPins.)
 --   JAGFlightPath.Estimate(fromID, toID) -> seconds, route (node IDs), source ("recorded" or "estimate"); or nil
 --   JAGFlightPath.GetOrigin() -> node ID: the one picked on the map, else the nearest known one to you
 --   JAGFlightPath.GetPickedOrigin() -> node ID or nil (only one picked by hand)

@@ -8,6 +8,7 @@
 ## IconTexture: Interface\Icons\Ability_Mount_Gryphon_01
 ## AddonCompartmentFunc: JAGFlightPath_OnCompartmentClick
 ## Category: Just A Good Addons
+## OptionalDeps: JAGMap
 ## X-Brand: Just A Good (JAG)
 ## X-Short-Name: JAGFlightPath
 ## X-License: MIT
@@ -26,4 +27,5 @@ Core\Recorder.lua
 UI\Taxi.lua
 UI\HUD.lua
 Core\API.lua
+UI\MapPins.lua
 JAGFlightPath.lua
