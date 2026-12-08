@@ -1,7 +1,8 @@
 -- The flight master. When the game opens its flight map (TAXIMAP_OPENED), every destination is read from the
 -- game's own taxi API (NumTaxiNodes, TaxiNodeGetType, TaxiGetNodeSlot for each hop of its route) and timed
--- (Core/Estimate.lua). Then, by default, our own window takes the game's place: the game's taxi map art
--- (SetTaxiMap) with its node icons, each reachable one marked with its time, the way each flight really goes, and beside it a list of every
+-- (Core/Estimate.lua). Then, by default, our own window takes the game's place: the continent's world map (its
+-- zones and their borders; the game's flat taxi map if that can't be had) with the game's node icons, each
+-- reachable one marked with its time, and the way each flight really goes; beside it, a list of every
 -- destination with its time, stops and cost, searchable and sortable. A click on either flies (TakeTaxiNode).
 -- The game's window stays open under ours, see-through (it owns the flight master session: its closing ends it,
 -- Escape closes it, and closing ours closes the session), so nothing of the game's is replaced or written into.
@@ -10,7 +11,10 @@ local _, ns = ...
 local T = {}
 ns.Taxi = T
 
-local MAP = 486                 -- the taxi map art's size in our window
+local MAP_H = 460               -- the map's height in our window; its width follows the map art's shape
+local LIST_W = 340
+local CONTINENT_MAPS = { [0] = 1415, [1] = 1414 }  -- instance -> its continent's world map (Eastern Kingdoms, Kalimdor)
+local mapW, mapH = MAP_H, MAP_H
 local ROW = 40
 local ICONS = {
     CURRENT = "Interface\\TaxiFrame\\UI-Taxi-Icon-Green",
@@ -20,8 +24,9 @@ local ICONS = {
 }
 
 local slots, currentSlot = {}, nil
+local UseTaxiArt
 local open = false
-local frame, mapFrame, mapArt, scrollBox, searchBox, footer, sortDropdown
+local frame, mapInset, mapFrame, mapArt, scrollBox, searchBox, footer, sortDropdown
 local nodeButtons, lines = {}, {}
 local gameFrame                 -- the game's own window we sit over, while open
 local hoveredSlot
@@ -61,7 +66,7 @@ function T.Scan()
         local x, y = TaxiNodePosition(slot)
         local place, zone = ns.SplitName(name)
         slots[slot] = { slot = slot, type = kind, name = name, place = place, zone = zone, id = id,
-            x = ns.Clean(x), y = ns.Clean(y) }
+            tx = ns.Clean(x), ty = ns.Clean(y) }
         if kind == "CURRENT" then currentSlot = slot end
         if kind == "CURRENT" or kind == "REACHABLE" then ns.Known.Learn(id) end
     end
@@ -141,13 +146,13 @@ local function FitMap()
     local ox, oy                                    -- centred on the first node, for a well-conditioned sum
     for _, info in pairs(slots) do
         local node = info.id and ns.Nodes[info.id]
-        if node and node[2] == continent and info.x and info.y and info.type ~= "NONE" then
+        if node and node[2] == continent and info.mx and info.my and info.type ~= "NONE" then
             ox, oy = ox or node[4], oy or node[5]
             local row = { (node[4] - ox) / 1000, (node[5] - oy) / 1000, 1 }
             for i = 1, 3 do
                 for j = 1, 3 do m[i][j] = m[i][j] + row[i] * row[j] end
-                ru[i] = ru[i] + row[i] * info.x
-                rv[i] = rv[i] + row[i] * (1 - info.y)
+                ru[i] = ru[i] + row[i] * info.mx
+                rv[i] = rv[i] + row[i] * info.my
             end
             n = n + 1
         end
@@ -159,7 +164,7 @@ end
 
 local function WorldToMap(wx, wy)
     local x, y = (wx - fit.ox) / 1000, (wy - fit.oy) / 1000
-    return (fit.a[1] * x + fit.a[2] * y + fit.a[3]) * MAP, (fit.b[1] * x + fit.b[2] * y + fit.b[3]) * MAP
+    return (fit.a[1] * x + fit.a[2] * y + fit.a[3]) * mapW, (1 - (fit.b[1] * x + fit.b[2] * y + fit.b[3])) * mapH
 end
 
 -- The way the route really flies, as lines on our map; or straight from node to node if we can't place it.
@@ -190,8 +195,8 @@ local function DrawRoute(slot)
         end
         for i = 1, #(routeSlots or {}) - 1 do
             local a, b = slots[routeSlots[i]], slots[routeSlots[i + 1]]
-            if a and b and a.x and b.x then
-                Segment(a.x * MAP, (1 - a.y) * MAP, b.x * MAP, (1 - b.y) * MAP, colour, thickness)
+            if a and b and a.mx and b.mx then
+                Segment(a.mx * mapW, (1 - a.my) * mapH, b.mx * mapW, (1 - b.my) * mapH, colour, thickness)
             end
         end
     end
@@ -290,9 +295,9 @@ local function LayoutNodes()
     for _, b in pairs(nodeButtons) do b:Hide() b.label:Hide() end
     local placed = {}
     for slot, info in pairs(slots) do
-        if info.type ~= "NONE" and info.x and info.y then
+        if info.type ~= "NONE" and info.mx and info.my then
             local b = NodeButton(slot)
-            local px, py = info.x * MAP, (1 - info.y) * MAP
+            local px, py = info.mx * mapW, (1 - info.my) * mapH
             -- keep icons apart, as the game's own map does (Booty Bay's two nodes, ...)
             for _, p in ipairs(placed) do
                 local dx, dy = px - p[1], py - p[2]
@@ -414,7 +419,7 @@ end
 
 local function Build()
     frame = CreateFrame("Frame", "JAGFlightPathFrame", UIParent, "PortraitFrameTemplate")
-    frame:SetSize(MAP + 20 + 360, MAP + 100)
+    frame:SetSize(mapW + 20 + LIST_W, MAP_H + 100)
     frame:SetToplevel(true)
     frame:EnableMouse(true)
     -- drag it anywhere by its title or border; /jagfp window reset puts it back where the game's goes
@@ -435,13 +440,13 @@ local function Build()
     tinsert(UISpecialFrames, "JAGFlightPathFrame")
     if frame.SetTitle then frame:SetTitle(FLIGHT_MAP or "Flight Map") end
 
-    local mapInset = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
+    mapInset = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
     mapInset:SetPoint("TOPLEFT", 6, -64)
-    mapInset:SetSize(MAP + 8, MAP + 8)
+    mapInset:SetSize(mapW + 8, mapH + 8)
     mapFrame = CreateFrame("Frame", nil, mapInset)
     mapFrame:SetPoint("TOPLEFT", 4, -4)
-    mapFrame:SetSize(MAP, MAP)
-    mapArt = mapFrame:CreateTexture(nil, "BACKGROUND")
+    mapFrame:SetSize(mapW, mapH)
+    mapArt = mapFrame:CreateTexture(nil, "BACKGROUND")   -- the game's taxi map, if the continent's can't be had
     mapArt:SetAllPoints()
 
     local listInset = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
@@ -491,6 +496,110 @@ local function Build()
             CloseTaxiMap()          -- our window was closed: so is the flight master
         end
     end)
+end
+
+-- ---- the map art -------------------------------------------------------------------------------------------
+-- The continent's own world map (its zones and their borders, as the game's world map draws it), from its art
+-- tiles (C_Map.GetMapArtLayers), with the nodes where the game puts them on that map (C_TaxiMap.GetAllTaxiNodes
+-- for it, or from their world position). If that can't be had, the game's flat taxi map (SetTaxiMap).
+local artTiles = {}
+
+local function HideTiles() for _, t in ipairs(artTiles) do t:Hide() end end
+
+UseTaxiArt = function()
+    HideTiles()
+    mapW, mapH = MAP_H, MAP_H
+    mapArt:Show()
+    pcall(SetTaxiMap, mapArt)
+    for _, info in pairs(slots) do info.mx, info.my = info.tx, info.ty end
+    T.artMap = nil
+end
+
+local function ContinentMap()
+    local here = currentSlot and slots[currentSlot]
+    local node = here and here.id and ns.Nodes[here.id]
+    return node and CONTINENT_MAPS[node[2]], node and node[2]
+end
+
+-- Positions of this flight master's nodes on a world map: [slot] = u, v (from its top left).
+local function NodesOn(uiMap, instance)
+    local pos = {}
+    if C_TaxiMap and C_TaxiMap.GetAllTaxiNodes then
+        local ok, nodes = pcall(C_TaxiMap.GetAllTaxiNodes, uiMap)
+        if ok and type(nodes) == "table" then
+            for _, n in ipairs(nodes) do
+                local slot = ns.Clean(n.slotIndex)
+                local p = n.position
+                local u, v
+                if p and p.GetXY then u, v = p:GetXY() end
+                u, v = ns.Clean(u), ns.Clean(v)
+                if slot and u and v and (u ~= 0 or v ~= 0) then pos[slot] = { u, v } end
+            end
+        end
+    end
+    if C_Map.GetMapPosFromWorldPos and CreateVector2D then
+        for slot, info in pairs(slots) do
+            local node = info.id and ns.Nodes[info.id]
+            if not pos[slot] and node and node[2] == instance then
+                local ok, _, mp = pcall(C_Map.GetMapPosFromWorldPos, instance, CreateVector2D(node[4], node[5]), uiMap)
+                if ok and mp then
+                    local u, v = mp:GetXY()
+                    u, v = ns.Clean(u), ns.Clean(v)
+                    if u and v then pos[slot] = { u, v } end
+                end
+            end
+        end
+    end
+    return pos
+end
+
+-- True if the continent's map is up.
+function T.SetArt()
+    local uiMap, instance = ContinentMap()
+    if not (uiMap and C_Map and C_Map.GetMapArtLayers) then return false end
+    local layers = C_Map.GetMapArtLayers(uiMap)
+    if type(layers) ~= "table" or #layers == 0 then return false end
+    local best, index
+    for i, l in ipairs(layers) do
+        if not best or l.layerWidth > best.layerWidth then best, index = l, i end
+    end
+    local fids = C_Map.GetMapArtLayerTextures(uiMap, index)
+    if type(fids) ~= "table" or #fids == 0 then return false end
+    local pos = NodesOn(uiMap, instance)
+    if not (currentSlot and pos[currentSlot]) then return false end
+    local LW, LH, TW, TH = best.layerWidth, best.layerHeight, best.tileWidth, best.tileHeight
+    mapH = MAP_H
+    mapW = math.floor(MAP_H * LW / LH + 0.5)
+    local cols, rows = math.ceil(LW / TW), math.ceil(LH / TH)
+    local k = 0
+    for r = 0, rows - 1 do
+        for c = 0, cols - 1 do
+            local fid = fids[r * cols + c + 1]
+            if fid then
+                k = k + 1
+                local t = artTiles[k]
+                if not t then
+                    t = mapFrame:CreateTexture(nil, "BACKGROUND", nil, 1)
+                    artTiles[k] = t
+                end
+                local pw, ph = math.min(TW, LW - c * TW), math.min(TH, LH - r * TH)
+                t:SetTexture(fid)
+                t:SetTexCoord(0, pw / TW, 0, ph / TH)
+                t:ClearAllPoints()
+                t:SetPoint("TOPLEFT", mapFrame, "TOPLEFT", c * TW / LW * mapW, -r * TH / LH * mapH)
+                t:SetSize(pw / LW * mapW, ph / LH * mapH)
+                t:Show()
+            end
+        end
+    end
+    for i = k + 1, #artTiles do artTiles[i]:Hide() end
+    mapArt:Hide()
+    for slot, info in pairs(slots) do
+        local p = pos[slot]
+        info.mx, info.my = p and p[1], p and p[2]
+    end
+    T.artMap = uiMap
+    return true
 end
 
 -- The game's window, while ours is up: see-through and deaf to the mouse (itself and every button on it), so
@@ -546,14 +655,20 @@ local function ShowWindow()
     end
     local here = currentSlot and slots[currentSlot]
     if frame.SetTitle then frame:SetTitle(here and (here.place or here.name) or FLIGHT_MAP or "Flight Map") end
-    pcall(SetTaxiMap, mapArt)
+    local okArt, onContinent = pcall(T.SetArt)
+    if not okArt then ns.db.diag.artError = tostring(onContinent) onContinent = false end
+    if not onContinent then UseTaxiArt() end
+    frame:SetWidth(mapW + 20 + LIST_W)
+    mapInset:SetSize(mapW + 8, mapH + 8)
+    mapFrame:SetSize(mapW, mapH)
     FitMap()
     LayoutNodes()
     DrawRoute(nil)
     if searchBox then searchBox:SetText("") end
     T.RefreshList()
     frame:Show()
-    ns.db.diag.window = { game = gameFrame and gameFrame:GetName() or "none", fitted = fit ~= nil }
+    ns.db.diag.window = { game = gameFrame and gameFrame:GetName() or "none", fitted = fit ~= nil,
+        art = onContinent and T.artMap or "taxi" }
 end
 
 -- The game's own window, when ours is off: its node tooltips get the time.

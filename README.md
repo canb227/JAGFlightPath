@@ -2,7 +2,7 @@
 
 How long every flight takes, for World of Warcraft: Forever. Part of the Just A Good (JAG) addons.
 
-- **Flight master window**: the game's flight map, with every destination you can reach listed beside it, each
+- **Flight master window**: the continent's world map (its zones and borders), with every destination you can reach listed beside it, each
   with its flight time, stops and cost. Search it, sort it (quickest first, by name or by zone), and click a row or
   a node on the map to fly. Hovering shows the way the flight really goes (its own points from the game's files),
   and with nothing hovered the map shows every direct flight from here.
