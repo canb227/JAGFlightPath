@@ -12,6 +12,7 @@
 ## X-Short-Name: JAGFlightPath
 ## X-License: MIT
 ## X-Website: https://github.com/canb227/JAGFlightPath
+## X-Curse-Project-ID: 1861289
 
 Core\Namespace.lua
 Core\Events.lua
