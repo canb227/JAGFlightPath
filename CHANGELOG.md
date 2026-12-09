@@ -1,6 +1,6 @@
 # Just A Good Flight Path
 
-## Unreleased
+## 0.1.0-beta3
 
 - Tells you, with one chat line per addon per session, when a guildmate or group member runs a newer version of
   a Just A Good addon you have (JAGVersion, shared by all JAG addons).
