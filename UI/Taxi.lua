@@ -26,7 +26,7 @@ local ICONS = {
 local slots, currentSlot = {}, nil
 local UseTaxiArt
 local open = false
-local frame, mapInset, mapFrame, mapArt, scrollBox, searchBox, footer, sortDropdown
+local frame, mapInset, mapFrame, mapCanvas, mapOverlay, mapArt, scrollBox, searchBox, footer, sortDropdown
 local nodeButtons, lines = {}, {}
 local gameFrame                 -- the game's own window we sit over, while open
 local hoveredSlot
@@ -111,7 +111,7 @@ end
 local function Line(i)
     local l = lines[i]
     if l then return l end
-    l = mapFrame:CreateLine(nil, "ARTWORK")
+    l = mapOverlay:CreateLine(nil, "ARTWORK")
     lines[i] = l
     return l
 end
@@ -164,22 +164,37 @@ end
 
 local function WorldToMap(wx, wy)
     local x, y = (wx - fit.ox) / 1000, (wy - fit.oy) / 1000
-    return (fit.a[1] * x + fit.a[2] * y + fit.a[3]) * mapW, (1 - (fit.b[1] * x + fit.b[2] * y + fit.b[3])) * mapH
+    return (fit.a[1] * x + fit.a[2] * y + fit.a[3]) * mapW, (fit.b[1] * x + fit.b[2] * y + fit.b[3]) * mapH
 end
 
 -- The way the route really flies, as lines on our map; or straight from node to node if we can't place it.
 local ROUTE_COLOUR = { 1, 0.82, 0.1, 0.95 }
 local OVERVIEW_COLOUR = { 1, 0.9, 0.6, 0.55 }
+-- The lines on show, in map units ({ x1, y1, x2, y2 } each, y down), placed over the view by PlaceLines.
+local segs, segCount = {}, 0
+
+local function PlaceLines()
+    local MV = ns.MapView
+    for i = 1, segCount do
+        local sg, l = segs[i], lines[i]
+        local x1, y1 = MV.ToView(sg[1], sg[2])
+        local x2, y2 = MV.ToView(sg[3], sg[4])
+        l:ClearAllPoints()
+        l:SetStartPoint("TOPLEFT", mapOverlay, x1, -y1)
+        l:SetEndPoint("TOPLEFT", mapOverlay, x2, -y2)
+    end
+end
+
 local function DrawRoute(slot)
     local count = 0
     local function Segment(x1, y1, x2, y2, colour, thickness)
         count = count + 1
         local l = Line(count)
-        l:ClearAllPoints()
+        local sg = segs[count] or {}
+        sg[1], sg[2], sg[3], sg[4] = x1, y1, x2, y2
+        segs[count] = sg
         l:SetColorTexture(colour[1], colour[2], colour[3], colour[4])
         l:SetThickness(thickness)
-        l:SetStartPoint("BOTTOMLEFT", mapFrame, x1, y1)
-        l:SetEndPoint("BOTTOMLEFT", mapFrame, x2, y2)
         l:Show()
     end
     local function Trace(route, routeSlots, colour, thickness)
@@ -196,7 +211,7 @@ local function DrawRoute(slot)
         for i = 1, #(routeSlots or {}) - 1 do
             local a, b = slots[routeSlots[i]], slots[routeSlots[i + 1]]
             if a and b and a.mx and b.mx then
-                Segment(a.mx * mapW, (1 - a.my) * mapH, b.mx * mapW, (1 - b.my) * mapH, colour, thickness)
+                Segment(a.mx * mapW, a.my * mapH, b.mx * mapW, b.my * mapH, colour, thickness)
             end
         end
     end
@@ -216,6 +231,8 @@ local function DrawRoute(slot)
         end
     end
     for i = count + 1, #lines do lines[i]:Hide() end
+    segCount = count
+    PlaceLines()
 end
 
 local function NodeTooltip(owner, info)
@@ -263,9 +280,13 @@ end
 local function NodeButton(slot)
     local b = nodeButtons[slot]
     if b then return b end
-    b = CreateFrame("Button", nil, mapFrame)
+    b = CreateFrame("Button", nil, mapOverlay)
     b:SetSize(16, 16)
-    b:SetFrameLevel((mapFrame:GetFrameLevel() or 0) + 5)
+    b:SetFrameLevel((mapOverlay:GetFrameLevel() or 0) + 5)
+    b:RegisterForClicks("LeftButtonUp")
+    -- presses go on to the map too, so a drag that starts on an icon still pans (and isn't a click)
+    b:HookScript("OnMouseDown", function(_, button) ns.MapView.MouseDown(button) end)
+    b:HookScript("OnMouseUp", function(_, button) ns.MapView.MouseUp(button) end)
     b:SetHighlightTexture("Interface\\TaxiFrame\\UI-Taxi-Icon-Highlight", "ADD")
     b.glow = b:CreateTexture(nil, "OVERLAY")
     b.glow:SetPoint("CENTER")
@@ -273,7 +294,7 @@ local function NodeButton(slot)
     b.glow:SetTexture("Interface\\TaxiFrame\\UI-Taxi-Icon-Highlight")
     b.glow:SetBlendMode("ADD")
     b.glow:Hide()
-    b.label = mapFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmallOutline")
+    b.label = mapOverlay:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmallOutline")
     b.label:SetPoint("TOP", b, "BOTTOM", 0, 1)
     b:SetScript("OnEnter", function(self)
         local info = slots[self.slot]
@@ -285,31 +306,32 @@ local function NodeButton(slot)
         if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
         SetHovered(nil)
     end)
-    b:SetScript("OnClick", function(self) Fly(self.slot) end)
+    b:SetScript("OnClick", function(self) if not ns.MapView.WasDrag() then Fly(self.slot) end end)
     b.slot = slot
     nodeButtons[slot] = b
     return b
 end
 
+-- Icons (and their times) over the view, one size at every zoom, where their map points are now.
+local function PlacePins()
+    local MV = ns.MapView
+    for slot, b in pairs(nodeButtons) do
+        local info = slots[slot]
+        if info and info.px then
+            local x, y = MV.ToView(info.px, info.py)
+            b:ClearAllPoints()
+            b:SetPoint("CENTER", mapOverlay, "TOPLEFT", math.floor(x + 0.5), -math.floor(y + 0.5))
+        end
+    end
+end
+
 local function LayoutNodes()
     for _, b in pairs(nodeButtons) do b:Hide() b.label:Hide() end
-    local placed = {}
     for slot, info in pairs(slots) do
+        info.px, info.py = nil, nil
         if info.type ~= "NONE" and info.mx and info.my then
             local b = NodeButton(slot)
-            local px, py = info.mx * mapW, (1 - info.my) * mapH
-            -- keep icons apart, as the game's own map does (Booty Bay's two nodes, ...)
-            for _, p in ipairs(placed) do
-                local dx, dy = px - p[1], py - p[2]
-                local d2 = dx * dx + dy * dy
-                if d2 < 18 * 18 then
-                    local s = d2 > 0 and 18 / math.sqrt(d2) or 18
-                    px, py = p[1] + dx * s, p[2] + dy * s
-                end
-            end
-            placed[#placed + 1] = { px, py }
-            b:ClearAllPoints()
-            b:SetPoint("CENTER", mapFrame, "BOTTOMLEFT", math.floor(px + 0.5), math.floor(py + 0.5))
+            info.px, info.py = info.mx * mapW, info.my * mapH
             b:SetNormalTexture(ICONS[info.type] or ICONS.REACHABLE)
             b:SetAlpha(info.type == "UNREACHABLE" and 0.5 or 1)
             b:SetShown(info.type ~= "DISTANT")
@@ -319,6 +341,7 @@ local function LayoutNodes()
             end
         end
     end
+    PlacePins()
 end
 
 -- ---- the destination list ----------------------------------------------------------------------------------
@@ -443,10 +466,13 @@ local function Build()
     mapInset = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
     mapInset:SetPoint("TOPLEFT", 6, -64)
     mapInset:SetSize(mapW + 8, mapH + 8)
-    mapFrame = CreateFrame("Frame", nil, mapInset)
+    -- zoom with the wheel, drag to pan, right-click to zoom out (UI/MapView.lua)
+    mapFrame, mapCanvas, mapOverlay = ns.MapView.Create(mapInset, function()
+        PlacePins()
+        PlaceLines()
+    end)
     mapFrame:SetPoint("TOPLEFT", 4, -4)
-    mapFrame:SetSize(mapW, mapH)
-    mapArt = mapFrame:CreateTexture(nil, "BACKGROUND")   -- the game's taxi map, if the continent's can't be had
+    mapArt = mapCanvas:CreateTexture(nil, "BACKGROUND")   -- the game's taxi map, if the continent's can't be had
     mapArt:SetAllPoints()
 
     local listInset = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
@@ -579,14 +605,14 @@ function T.SetArt()
                 k = k + 1
                 local t = artTiles[k]
                 if not t then
-                    t = mapFrame:CreateTexture(nil, "BACKGROUND", nil, 1)
+                    t = mapCanvas:CreateTexture(nil, "BACKGROUND", nil, 1)
                     artTiles[k] = t
                 end
                 local pw, ph = math.min(TW, LW - c * TW), math.min(TH, LH - r * TH)
                 t:SetTexture(fid)
                 t:SetTexCoord(0, pw / TW, 0, ph / TH)
                 t:ClearAllPoints()
-                t:SetPoint("TOPLEFT", mapFrame, "TOPLEFT", c * TW / LW * mapW, -r * TH / LH * mapH)
+                t:SetPoint("TOPLEFT", mapCanvas, "TOPLEFT", c * TW / LW * mapW, -r * TH / LH * mapH)
                 t:SetSize(pw / LW * mapW, ph / LH * mapH)
                 t:Show()
             end
@@ -660,7 +686,7 @@ local function ShowWindow()
     if not onContinent then UseTaxiArt() end
     frame:SetWidth(mapW + 20 + LIST_W)
     mapInset:SetSize(mapW + 8, mapH + 8)
-    mapFrame:SetSize(mapW, mapH)
+    ns.MapView.SetMap(mapW, mapH)
     FitMap()
     LayoutNodes()
     DrawRoute(nil)

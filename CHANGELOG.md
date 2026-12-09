@@ -4,6 +4,8 @@
 
 - Tells you, with one chat line per addon per session, when a guildmate or group member runs a newer version of
   a Just A Good addon you have (JAGVersion, shared by all JAG addons).
+- The flight master's map zooms and pans like Just A Good Map: the wheel zooms smoothly at the cursor, drag to
+  pan (it glides on when you let go), right-click to zoom out. Icons, times and routes stay one size.
 
 ## 0.1.0-beta2
 
