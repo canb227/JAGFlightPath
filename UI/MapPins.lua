@@ -1,12 +1,12 @@
 -- Flight times on Just A Good Map, when it's installed: through its JAGMap.FlightPins, click a flight point to
--- time flights from it (it grows, lights up and is ringed; clicking another moves the pick there, clicking it
+-- time flights from it (it grows and sits in a gold ring; clicking another moves the pick there, clicking it
 -- again drops it), then hover another for the time from it and the way the flight really goes, drawn over
 -- the map. With nothing picked, times are from the flight master you're at, or the nearest one to you.
 local _, ns = ...
 local M = {}
 ns.MapPins = M
 
-local PICKED_SCALE = 1.4
+local PICKED_SCALE = 1.25
 local ROUTE_COLOUR = { 1, 0.82, 0.1, 0.95 }
 
 local FP                        -- JAGMap.FlightPins
@@ -79,18 +79,22 @@ local function ShowRoute(pin)
     PlaceRoute()
 end
 
--- The picked one: bigger, lit (its icon again, added on top) and ringed (the game's taxi map glow).
+-- The picked one: a little bigger, sitting in the game's own flight map node frame (the gold disc its flight map
+-- puts behind a highlighted flight point), drawn behind the icon. Plain blending: no additive glow to blow it out.
+local RING = "taxi_frame_yellow"
 local function Decorate(pin)
     if pin.jagfpRing then return end
-    pin.jagfpRing = pin:CreateTexture(nil, "OVERLAY")
-    pin.jagfpRing:SetPoint("CENTER")
-    pin.jagfpRing:SetSize((pin:GetWidth() or 24) * 1.7, (pin:GetHeight() or 24) * 1.7)
-    pin.jagfpRing:SetTexture("Interface\\TaxiFrame\\UI-Taxi-Icon-Highlight")
-    pin.jagfpRing:SetBlendMode("ADD")
-    pin.jagfpGlow = pin:CreateTexture(nil, "ARTWORK", nil, 1)
-    pin.jagfpGlow:SetAllPoints(pin.icon or pin)
-    pin.jagfpGlow:SetBlendMode("ADD")
-    pin.jagfpGlow:SetAlpha(0.6)
+    local ring = pin:CreateTexture(nil, "BACKGROUND", nil, -1)
+    ring:SetPoint("CENTER", pin.icon or pin)
+    local w, h = (pin.icon or pin):GetSize()
+    ring:SetSize((w or 24) * 1.5, (h or 24) * 1.5)
+    if ns.HasAtlas(RING) then
+        ring:SetAtlas(RING)
+    else
+        ring:SetTexture("Interface\\TaxiFrame\\UI-Taxi-Icon-Highlight")
+        ring:SetAlpha(0.5)
+    end
+    pin.jagfpRing = ring
 end
 
 function M.ShowPicked()
@@ -100,13 +104,8 @@ function M.ShowPicked()
         local on = picked ~= nil and pin.nodeID == picked
         if on then
             Decorate(pin)
-            local atlas = pin.icon and pin.icon.GetAtlas and pin.icon:GetAtlas()
-            if atlas then pin.jagfpGlow:SetAtlas(atlas) elseif pin.icon then pin.jagfpGlow:SetTexture(pin.icon:GetTexture()) end
         end
-        if pin.jagfpRing then
-            pin.jagfpRing:SetShown(on)
-            pin.jagfpGlow:SetShown(on)
-        end
+        if pin.jagfpRing then pin.jagfpRing:SetShown(on) end
         if on or pin.extraScale then
             FP.SetPinScale(pin, on and PICKED_SCALE or nil)
             pin:SetFrameLevel((FP.Layer():GetFrameLevel() or 0) + (on and 10 or 1))   -- on top of its neighbours

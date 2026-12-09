@@ -1,5 +1,10 @@
 # Just A Good Flight Path
 
+## Unreleased
+
+- A cleaner picked flight point on Just A Good Map: slightly bigger, in the gold ring the game's own flight map
+  uses, instead of the blown-out glow.
+
 ## 0.1.0-beta3
 
 - Tells you, with one chat line per addon per session, when a guildmate or group member runs a newer version of
