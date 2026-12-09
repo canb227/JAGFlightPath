@@ -1,9 +1,10 @@
 # Just A Good Flight Path
 
-## Unreleased
+## 0.1.0-beta5
 
 - With Just A Good Map installed, a "Just A Good Map" checkbox over the flight master's map puts the whole of
-  Just A Good Map there instead: hover a flight point for its time and route, click it to fly. Remembered.
+  Just A Good Map there instead: hover a flight point for its time and route, click it to fly. On by
+  default; untick it for the flight map (remembered).
 
 ## 0.1.0-beta4
 

@@ -729,9 +729,9 @@ function T.ApplyEmbed(closing)
     local api = EmbedAPI()
     if jagToggle then
         jagToggle:SetShown(api ~= nil)
-        jagToggle:SetChecked(api ~= nil and ns.db.jagmapInWindow == true)
+        jagToggle:SetChecked(api ~= nil and ns.db.jagmapInWindow ~= false)
     end
-    local want = api ~= nil and not closing and open and ns.db.jagmapInWindow == true and frame and frame:IsShown()
+    local want = api ~= nil and not closing and open and ns.db.jagmapInWindow ~= false and frame and frame:IsShown()
     if want and not embedded then
         SizeFor(true)
         local ok, shown = pcall(api.Show, jagHost, Lost)
