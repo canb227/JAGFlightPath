@@ -5,8 +5,8 @@
 - Flight times are shared with your guild and group (hidden addon messages, nothing in chat): a route a guildmate
   or group member has flown shows its exact time before you've flown it yourself. Your own times always come
   first. `/jagfp share` turns it off.
-- A cleaner picked flight point on Just A Good Map: slightly bigger, in the gold ring the game's own flight map
-  uses, instead of the blown-out glow.
+- A cleaner picked flight point on Just A Good Map: slightly bigger, in a thin gold ring, instead of the
+  blown-out glow.
 
 ## 0.1.0-beta3
 

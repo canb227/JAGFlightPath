@@ -79,20 +79,19 @@ local function ShowRoute(pin)
     PlaceRoute()
 end
 
--- The picked one: a little bigger, sitting in the game's own flight map node frame (the gold disc its flight map
--- puts behind a highlighted flight point), drawn behind the icon. Plain blending: no additive glow to blow it out.
-local RING = "taxi_frame_yellow"
+-- The picked one: a little bigger, in a thin gold ring (the game's own "services-ring"; the other rings the client
+-- has are heavier or tinted), behind the icon. Plain blending: no additive glow to blow it out.
+local RINGS = { "services-ring", "plunderstorm-waypoint-ring", "worldquest-tracker-ring" }
 local function Decorate(pin)
     if pin.jagfpRing then return end
     local ring = pin:CreateTexture(nil, "BACKGROUND", nil, -1)
-    ring:SetPoint("CENTER", pin.icon or pin)
-    local w, h = (pin.icon or pin):GetSize()
-    ring:SetSize((w or 24) * 1.5, (h or 24) * 1.5)
-    if ns.HasAtlas(RING) then
-        ring:SetAtlas(RING)
-    else
-        ring:SetTexture("Interface\\TaxiFrame\\UI-Taxi-Icon-Highlight")
-        ring:SetAlpha(0.5)
+    local icon = pin.icon or pin
+    ring:SetPoint("CENTER", icon)
+    local w = icon:GetWidth() or 24
+    if w <= 0 then w = 24 end
+    ring:SetSize(w * 1.8, w * 1.8)
+    for _, atlas in ipairs(RINGS) do
+        if ns.HasAtlas(atlas) then ring:SetAtlas(atlas) break end
     end
     pin.jagfpRing = ring
 end
