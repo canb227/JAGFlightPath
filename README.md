@@ -11,7 +11,8 @@ How long every flight takes, for World of Warcraft: Forever. Part of the Just A 
   going and how long is left. `/jagfp move` to put it somewhere else.
 - **On Just A Good Map** (only if you have it): click a flight point to time flights from it, then hover any
   other flight point for the time from there, with the way the flight really goes drawn on the map. With nothing picked, times are from the flight point
-  nearest to you.
+  nearest to you. In the flight master window, the "Just A Good Map" checkbox above the map puts Just A Good Map
+  there in place of the flight map (hover a flight point for its time and route, click it to fly).
 
 Times start as estimates from each flight's real route (its length in the game's own files over the taxi's speed)
 and become exact once you've flown a route: every flight you take is timed and remembered, and the taxi speed is

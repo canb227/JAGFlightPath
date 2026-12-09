@@ -79,6 +79,12 @@ local function ShowRoute(pin)
     PlaceRoute()
 end
 
+-- For the flight master window with Just A Good Map in it (UI/Taxi.lua): the route to a node, from the origin.
+function M.ShowRouteTo(nodeID)
+    if not FP then return end
+    if nodeID then ShowRoute({ nodeID = nodeID }) else HideRoute() end
+end
+
 -- The picked one: a little bigger, in a thin gold ring (the game's own "services-ring"; the other rings the client
 -- has are heavier or tinted), behind the icon. Plain blending: no additive glow to blow it out.
 local RINGS = { "services-ring", "plunderstorm-waypoint-ring", "worldquest-tracker-ring" }
@@ -124,6 +130,7 @@ function handler.OnLeave() HideRoute() end
 
 function handler.OnClick(pin)
     if not (pin.nodeID and ns.Nodes[pin.nodeID]) then return false end
+    if ns.Taxi.Embedded() then return ns.Taxi.FlyTo(pin.nodeID) end  -- in the flight master window: fly there
     JAGFlightPath.ToggleOrigin(pin.nodeID)       -- (its callback redraws the pick)
     if pin:IsMouseOver() and pin:GetScript("OnEnter") then pin:GetScript("OnEnter")(pin) end  -- tooltip from the new origin
     return true

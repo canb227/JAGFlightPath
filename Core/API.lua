@@ -29,6 +29,7 @@ end
 function API.GetPickedOrigin() return picked end
 
 function API.GetOrigin()
+    if ns.Taxi.Embedded() and ns.Taxi.CurrentID() then return ns.Taxi.CurrentID(), false end  -- at a flight master
     if picked then return picked, true end
     if ns.Taxi.IsOpen() and ns.Taxi.CurrentID() then return ns.Taxi.CurrentID(), false end
     return ns.db and ns.Estimate.Nearest() or nil, false
@@ -57,6 +58,23 @@ function API.AddTooltipLines(tooltip, id)
     if not (ns.db and id and ns.Nodes[id]) then return end
     local origin, byHand = API.GetOrigin()
     if not ns.Known.ForUs(id) then return end
+    if ns.Taxi.Embedded() then
+        -- Just A Good Map in the flight master window: times from here, and a click flies
+        local slot = ns.Taxi.SlotForNode(id)
+        local info = slot and ns.Taxi.SlotInfo(slot)
+        if not info then return end
+        if info.type == "CURRENT" then tooltip:AddLine("You are here.", 0.4, 1, 0.4) return end
+        if info.type ~= "REACHABLE" then tooltip:AddLine("You can't fly there from here yet.", 1, 0.3, 0.3, true) return end
+        local text = ns.Taxi.TimeText(info.est, info.source)
+        local stops = info.route and #info.route - 2 or 0
+        if stops > 0 then text = text .. (stops == 1 and "  (1 stop)" or ("  (" .. stops .. " stops)")) end
+        tooltip:AddDoubleLine("Flight time", text, 0.4, 0.8, 1, 1, 1, 1)
+        if info.cost and GetCoinTextureString then
+            tooltip:AddDoubleLine("Cost", GetCoinTextureString(info.cost), 0.4, 0.8, 1, 1, 1, 1)
+        end
+        tooltip:AddLine("Click to fly here.", 0.6, 0.6, 0.6, true)
+        return
+    end
     if origin == id then
         if byHand then
             tooltip:AddLine("Timing flights from here. Click again to stop.", 0.4, 0.8, 1, true)

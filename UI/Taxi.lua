@@ -30,12 +30,28 @@ local frame, mapInset, mapFrame, mapCanvas, mapOverlay, mapArt, scrollBox, searc
 local nodeButtons, lines = {}, {}
 local gameFrame                 -- the game's own window we sit over, while open
 local hoveredSlot
+local jagHost, jagToggle        -- Just A Good Map in our window (JAGMap.Embed): the frame it fills, its checkbox
+local embedded = false
+local EMBED_W = 720             -- the map's width with Just A Good Map in it (our own map follows the art's shape)
 
 -- ---- reading the flight master ----------------------------------------------------------------------------
 
 function T.SlotInfo(slot) return slots[slot] end
 function T.IsOpen() return open end
 function T.CurrentID() return currentSlot and slots[currentSlot] and slots[currentSlot].id end
+function T.Embedded() return embedded end
+
+function T.SlotForNode(id)
+    for slot, info in pairs(slots) do if info.id == id then return slot end end
+end
+
+-- A click on a flight point of Just A Good Map in our window: fly there if we can. True: the click was ours.
+function T.FlyTo(id)
+    local slot = T.SlotForNode(id)
+    local info = slot and slots[slot]
+    if info and info.type == "REACHABLE" then TakeTaxiNode(slot) end
+    return true
+end
 
 local function SlotIDs()
     local ids = {}
@@ -269,6 +285,9 @@ end
 local function SetHovered(slot)
     hoveredSlot = slot
     DrawRoute(slot)
+    if embedded and ns.MapPins and ns.MapPins.ShowRouteTo then
+        ns.MapPins.ShowRouteTo(slot and slots[slot] and slots[slot].id)
+    end
     if scrollBox then
         scrollBox:ForEachFrame(function(row)
             if row.highlight then row.highlight:SetShown(row.slot == slot) end
@@ -477,6 +496,31 @@ local function Build()
     mapArt = mapCanvas:CreateTexture(nil, "BACKGROUND")   -- the game's taxi map, if the continent's can't be had
     mapArt:SetAllPoints()
 
+    -- Just A Good Map in place of ours, if it's installed (a checkbox over the map's top-left corner)
+    jagHost = CreateFrame("Frame", nil, mapInset)
+    jagHost:SetPoint("TOPLEFT", 4, -4)
+    jagHost:SetPoint("BOTTOMRIGHT", -4, 4)
+    jagToggle = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
+    jagToggle:SetSize(24, 24)
+    jagToggle:SetPoint("BOTTOMLEFT", mapInset, "TOPLEFT", 0, 2)
+    local label = jagToggle.Text or jagToggle.text
+    if type(label) == "table" then
+        label:SetFontObject("GameFontNormalSmall")
+        label:SetText("Just A Good Map")
+    end
+    jagToggle:SetScript("OnClick", function(self)
+        ns.db.jagmapInWindow = self:GetChecked() and true or false
+        T.ApplyEmbed()
+    end)
+    jagToggle:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Just A Good Map")
+        GameTooltip:AddLine("Show Just A Good Map here instead of the flight map: hover a flight point for its time, click it to fly.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    jagToggle:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    jagToggle:Hide()
+
     local listInset = CreateFrame("Frame", nil, frame, "InsetFrameTemplate")
     listInset:SetPoint("TOPLEFT", mapInset, "TOPRIGHT", 4, 0)
     listInset:SetPoint("BOTTOMRIGHT", -6, 28)
@@ -517,6 +561,7 @@ local function Build()
 
     frame:SetScript("OnHide", function()
         SetHovered(nil)
+        T.ApplyEmbed(true)
         RestoreGame(gameFrame)
         gameFrame = nil
         if open then
@@ -658,6 +703,56 @@ local function GameWindow()
     end
 end
 
+local function EmbedAPI()
+    local api = JAGMap and JAGMap.Embed
+    if api and api.apiVersion and api.apiVersion >= 1 then return api end
+end
+
+-- Our map, or Just A Good Map in its place (JAGMap.Embed), as the checkbox says. closing: give it back.
+local function SizeFor(on)
+    local w = on and EMBED_W or mapW
+    mapInset:SetWidth(w + 8)
+    frame:SetWidth(w + 20 + LIST_W)
+end
+
+local function Lost()
+    -- the game's map took it back (or Escape): ours again
+    embedded = false
+    if frame and frame:IsShown() then
+        SizeFor(false)
+        mapFrame:Show()
+        if jagToggle then jagToggle:SetChecked(false) end
+    end
+end
+
+function T.ApplyEmbed(closing)
+    local api = EmbedAPI()
+    if jagToggle then
+        jagToggle:SetShown(api ~= nil)
+        jagToggle:SetChecked(api ~= nil and ns.db.jagmapInWindow == true)
+    end
+    local want = api ~= nil and not closing and open and ns.db.jagmapInWindow == true and frame and frame:IsShown()
+    if want and not embedded then
+        SizeFor(true)
+        local ok, shown = pcall(api.Show, jagHost, Lost)
+        if ok and shown then
+            embedded = true
+            mapFrame:Hide()
+        else
+            SizeFor(false)
+            if jagToggle then jagToggle:SetChecked(false) end
+        end
+    elseif not want and embedded then
+        embedded = false
+        pcall(api.Hide)
+        if not closing then
+            SizeFor(false)
+            mapFrame:Show()
+        end
+    end
+    ns.db.diag.embedded = embedded
+end
+
 local function ShowWindow()
     if not open then return end
     if not frame then Build() end
@@ -695,6 +790,7 @@ local function ShowWindow()
     if searchBox then searchBox:SetText("") end
     T.RefreshList()
     frame:Show()
+    T.ApplyEmbed()
     ns.db.diag.window = { game = gameFrame and gameFrame:GetName() or "none", fitted = fit ~= nil,
         art = onContinent and T.artMap or "taxi" }
 end
@@ -735,6 +831,7 @@ ns.Ready(function()
     ns.On("TAXIMAP_CLOSED", function()
         open = false
         if frame and frame:IsShown() then frame:Hide() end
+        T.ApplyEmbed(true)
         RestoreGame(gameFrame)
         gameFrame = nil
     end)

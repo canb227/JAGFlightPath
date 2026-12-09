@@ -1,5 +1,10 @@
 # Just A Good Flight Path
 
+## Unreleased
+
+- With Just A Good Map installed, a "Just A Good Map" checkbox over the flight master's map puts the whole of
+  Just A Good Map there instead: hover a flight point for its time and route, click it to fly. Remembered.
+
 ## 0.1.0-beta4
 
 - Flight times are shared with your guild and group (hidden addon messages, nothing in chat): a route a guildmate
