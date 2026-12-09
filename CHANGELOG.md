@@ -1,6 +1,6 @@
 # Just A Good Flight Path
 
-## Unreleased
+## 0.1.0-beta4
 
 - Flight times are shared with your guild and group (hidden addon messages, nothing in chat): a route a guildmate
   or group member has flown shows its exact time before you've flown it yourself. Your own times always come
