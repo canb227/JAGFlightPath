@@ -1,9 +1,11 @@
 -- Flight times. A route is a list of node IDs (from, stops..., to). Its time is, best first:
---   1. the average of your recorded flights along exactly that route (JAGFlightPathDB.flights);
---   2. the sum of its hops, each the average of your recorded direct flights there, or its length along the
+--   1. the average of your recorded flights along exactly that route (JAGFlightPathDB.flights), else the
+--      median of the times other players sent for it (JAGFlightPathDB.shared, Core/Share.lua);
+--   2. the sum of its hops, each timed the same way, or its length along the
 --      flight's own points (Data/Paths.lua) over the taxi's speed, plus any stops on the way.
 -- The speed starts at the game's taxi speed (~430% of a 7 yd/s run) and is fitted to your recorded flights:
--- all their yards over all their seconds, which also folds in take-off and landing.
+-- all their yards over all their seconds (shared ones too, where you haven't flown the route), which also folds
+-- in take-off and landing.
 local _, ns = ...
 local E = {}
 ns.Estimate = E
@@ -55,6 +57,15 @@ function E.Speed()
             yards, secs = yards + y * rec.n, secs + rec.sum - stops * rec.n
         end
     end
+    for key in pairs(ns.db.shared or {}) do
+        if not ns.db.flights[key] then
+            local t = ns.Share and ns.Share.Enabled() and ns.Share.Time(key)
+            local route = {}
+            for id in key:gmatch("%d+") do route[#route + 1] = tonumber(id) end
+            local y, stops = E.RouteYards(route)
+            if y and t and t > stops then yards, secs = yards + y, secs + t - stops end
+        end
+    end
     speed = DEFAULT_SPEED
     if yards >= MIN_SAMPLES_YARDS and secs > 0 then
         speed = math.max(15, math.min(60, yards / secs))
@@ -63,10 +74,16 @@ function E.Speed()
 end
 function E.Invalidate() speed = nil end
 
+-- A route's known time, and whose: "recorded" (yours) or "shared" (other players'); nil if neither.
 local function Recorded(key)
     local rec = ns.db.flights[key]
-    if rec and rec.n and rec.n > 0 then return rec.sum / rec.n end
+    if rec and rec.n and rec.n > 0 then return rec.sum / rec.n, "recorded" end
+    local t = ns.Share and ns.Share.Enabled() and ns.Share.Time(key)
+    if t then return t, "shared" end
 end
+
+-- A time that's known, not worked out from the route's length.
+function E.Exact(source) return source == "recorded" or source == "shared" end
 
 -- Seconds for one hop.
 function E.HopSeconds(a, b)
@@ -77,11 +94,12 @@ function E.HopSeconds(a, b)
     return p[1] / E.Speed() + p[3], false
 end
 
--- Seconds for a route, and where it came from: "recorded" (flown just so before), "estimate".
+-- Seconds for a route, and where it came from: "recorded" (you flew just so before), "shared" (others did),
+-- "estimate".
 function E.Time(route)
     if not route or #route < 2 then return nil end
-    local t = Recorded(E.Key(route))
-    if t then return t, "recorded" end
+    local t, source = Recorded(E.Key(route))
+    if t then return t, source end
     local total = 0
     for i = 1, #route - 1 do
         local s = E.HopSeconds(route[i], route[i + 1])

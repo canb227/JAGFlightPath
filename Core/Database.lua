@@ -10,6 +10,8 @@ local DEFAULTS = {
     hudPos = nil,       -- { point, x, y } once moved
     sort = "time",      -- the destination list: "time", "name" or "zone"
     flights = {},       -- recorded flights: ["2>4>12"] = { n = count, sum = seconds, last = seconds }
+    shared = {},        -- times other players sent (Core/Share.lua): ["2>4>12"] = { [sender] = { t = seconds, at = time() } }
+    share = true,       -- send our times and take others' (Core/Share.lua)
     routes = {},        -- routes seen at a flight master: ["2>12"] = "2>4>12"
     diag = {},          -- what the client told us, for reading back after a session
 }

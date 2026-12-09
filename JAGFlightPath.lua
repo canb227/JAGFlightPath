@@ -44,8 +44,13 @@ ns.Ready(function()
         for _, rec in pairs(ns.db.flights) do routes, flights = routes + 1, flights + (rec.n or 0) end
         local known = 0
         for _ in pairs(ns.char.known) do known = known + 1 end
-        ns.Print("%d flights over %d routes recorded; taxi speed %.1f yd/s; %d flight masters known to this character.",
-            flights, routes, ns.Estimate.Speed(), known)
+        ns.Print("%d flights over %d routes recorded; %d more routes from other players (sharing %s); taxi speed %.1f yd/s; %d flight masters known to this character.",
+            flights, routes, ns.Share.Count(), OnOff(ns.Share.Enabled()), ns.Estimate.Speed(), known)
+    end)
+    ns.Command("share", "share flight times with your guild and group, and use theirs, on or off", function()
+        ns.db.share = not ns.Share.Enabled()
+        ns.Estimate.Invalidate()
+        ns.Print("sharing flight times %s.", OnOff(ns.db.share))
     end)
     ns.Command("forget", "forget every recorded flight time (estimates start over)", function(rest)
         if rest ~= "yes" then
@@ -77,6 +82,6 @@ ns.Ready(function()
         local names = {}
         for i, id in ipairs(route) do names[i] = (ns.SplitName(ns.Nodes[id][1])) end
         ns.Print("%s: %s (%s)", table.concat(names, " > "), ns.Clock(secs),
-            source == "recorded" and "flown before" or "estimated")
+            source == "recorded" and "flown before" or source == "shared" and "flown by other players" or "estimated")
     end)
 end)

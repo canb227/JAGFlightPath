@@ -18,6 +18,11 @@ and become exact once you've flown a route: every flight you take is timed and r
 fitted to your flights, so the estimates for routes you haven't flown get better too. Estimated times show as
 `~1:23`, flown ones as `1:23`.
 
+Times are shared: every flight you time goes to your guild and group in hidden addon messages (nothing shows in
+chat), and theirs come to you, so a route someone in your guild has flown shows its exact time before you've flown
+it. Only each player's own flights are sent, and a time far off the route's length is thrown away. Your own flights
+always win over shared ones. `/jagfp share` turns it off.
+
 ## Commands
 
 `/jagfp` (or `/jagflightpath`) lists them:
@@ -30,12 +35,13 @@ fitted to your flights, so the estimates for routes you haven't flown get better
 | `/jagfp maptimes` | times under the flight map's icons on or off |
 | `/jagfp time crossroads to orgrimmar` | how long a flight takes |
 | `/jagfp stats` | flights recorded, the fitted taxi speed, flight masters known |
+| `/jagfp share` | share flight times with your guild and group, and use theirs, on or off (on by default) |
 | `/jagfp report` | say in chat how long each flight took against its estimate |
 | `/jagfp forget yes` | forget every recorded time |
 
 ## For other addons
 
-The global `JAGFlightPath` has `Estimate(fromNodeID, toNodeID)` (seconds, route, "recorded" or "estimate"),
+The global `JAGFlightPath` has `Estimate(fromNodeID, toNodeID)` (seconds, route, and "recorded", "shared" or "estimate"),
 `RouteLine(route)` (the world points it flies through), `GetOrigin()`, `ToggleOrigin(nodeID)`, `AddTooltipLines(tooltip, nodeID)` and `RegisterCallback(fn)`.
 
 ## License

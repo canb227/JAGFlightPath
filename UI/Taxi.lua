@@ -99,10 +99,10 @@ function T.Scan()
         mapID = GetTaxiMapID and ns.Clean(select(2, pcall(GetTaxiMapID))) or nil }
 end
 
--- "~1:23" for an estimate, "1:23" for a time you've flown
+-- "~1:23" for an estimate, "1:23" for a time you or other players have flown
 function T.TimeText(est, source)
     if not est then return "|cff808080?|r" end
-    if source == "recorded" then return ns.Clock(est) end
+    if ns.Estimate.Exact(source) then return ns.Clock(est) end
     return "|cffc0c0c0~" .. ns.Clock(est) .. "|r"
 end
 
@@ -250,8 +250,10 @@ local function NodeTooltip(owner, info)
         if info.cost and GetCoinTextureString then
             GameTooltip:AddDoubleLine("Cost", GetCoinTextureString(info.cost), 1, 1, 1, 1, 1, 1)
         end
-        if info.source ~= "recorded" and info.est then
-            GameTooltip:AddLine("Estimated from the route; learned once you've flown it.", 0.6, 0.6, 0.6, true)
+        if info.source == "shared" then
+            GameTooltip:AddLine("Flown by other players of the addon; yours once you've flown it.", 0.6, 0.6, 0.6, true)
+        elseif info.source ~= "recorded" and info.est then
+            GameTooltip:AddLine("Estimated from the route; learned once you or another player has flown it.", 0.6, 0.6, 0.6, true)
         end
     else
         GameTooltip:AddLine("You can't fly there from here yet.", 1, 0.3, 0.3, true)
@@ -432,7 +434,7 @@ function T.RefreshList()
     local recorded, total = 0, 0
     for _, info in ipairs(list) do
         total = total + 1
-        if info.source == "recorded" then recorded = recorded + 1 end
+        if ns.Estimate.Exact(info.source) then recorded = recorded + 1 end
     end
     if footer then
         footer:SetFormattedText("%d destinations  |cff808080·|r  %d flown before (exact), the rest |cffc0c0c0~estimated|r",

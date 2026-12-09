@@ -25,6 +25,7 @@ Data\Points.lua
 Core\Known.lua
 Core\Estimate.lua
 Core\Recorder.lua
+Core\Share.lua
 UI\MapView.lua
 UI\Taxi.lua
 UI\HUD.lua

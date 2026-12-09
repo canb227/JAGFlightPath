@@ -55,6 +55,7 @@ local function Finish()
     local saved = Record(f, seconds)
     ns.db.diag.lastFlight = { route = f.route and ns.Estimate.Key(f.route), est = f.est, took = seconds,
         recorded = saved, early = f.early }
+    if saved and ns.Share then ns.Share.OnRecorded(ns.Estimate.Key(f.route)) end
     if f.est and saved and ns.db.chatReport then
         ns.Print("%s took %s (estimated %s).", f.name or "flight", ns.Clock(seconds), ns.Clock(f.est))
     end
