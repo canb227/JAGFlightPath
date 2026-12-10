@@ -715,9 +715,16 @@ local function SizeFor(on)
     frame:SetWidth(w + 20 + LIST_W)
 end
 
+-- Just A Good Map's flight points over its other markers (quests, entrances...) while it's in our window.
+local function FlightPriority(on)
+    local fp = JAGMap and JAGMap.FlightPins
+    if fp and fp.SetPriority then pcall(fp.SetPriority, on) end
+end
+
 local function Lost()
     -- the game's map took it back (or Escape): ours again
     embedded = false
+    FlightPriority(false)
     if frame and frame:IsShown() then
         SizeFor(false)
         mapFrame:Show()
@@ -737,6 +744,7 @@ function T.ApplyEmbed(closing)
         local ok, shown = pcall(api.Show, jagHost, Lost)
         if ok and shown then
             embedded = true
+            FlightPriority(true)
             mapFrame:Hide()
         else
             SizeFor(false)
@@ -744,6 +752,7 @@ function T.ApplyEmbed(closing)
         end
     elseif not want and embedded then
         embedded = false
+        FlightPriority(false)
         pcall(api.Hide)
         if not closing then
             SizeFor(false)

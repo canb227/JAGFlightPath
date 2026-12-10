@@ -1,5 +1,10 @@
 # Just A Good Flight Path
 
+## Unreleased
+
+- With Just A Good Map in the flight master window, its flight points win the hover and the click over quest
+  markers, dungeon entrances and the rest.
+
 ## 0.1.0-beta5
 
 - With Just A Good Map installed, a "Just A Good Map" checkbox over the flight master's map puts the whole of
