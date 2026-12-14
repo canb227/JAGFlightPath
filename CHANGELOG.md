@@ -1,6 +1,6 @@
 # Just A Good Flight Path
 
-## Unreleased
+## 0.1.0-beta7
 
 - The picked flight point's gold ring is centred on the boot as it looks (it sat off to one side).
 
