@@ -87,14 +87,19 @@ end
 
 -- The picked one: a little bigger, in a thin gold ring (the game's own "services-ring"; the other rings the client
 -- has are heavier or tinted), behind the icon. Plain blending: no additive glow to blow it out.
+local RING_NUDGE_X, RING_NUDGE_Y = 0.02, 0.06   -- of the icon's width: the ring moved left and down
 local RINGS = { "services-ring", "plunderstorm-waypoint-ring", "worldquest-tracker-ring" }
 local function Decorate(pin)
     if pin.jagfpRing then return end
     local ring = pin:CreateTexture(nil, "BACKGROUND", nil, -1)
     local icon = pin.icon or pin
-    ring:SetPoint("CENTER", icon)
     local w = icon:GetWidth() or 24
     if w <= 0 then w = 24 end
+    -- centred on the boot as it looks, not on its square: the art's weight (the boot's sole) sits a little low and
+    -- left in its icon, and in game it showed ~2 px under the ring's centre. Not snapped to the pixel grid on its
+    -- own, so it doesn't land a pixel off the icon it rings.
+    ring:SetPoint("CENTER", icon, "CENTER", -RING_NUDGE_X * w, -RING_NUDGE_Y * w)
+    if ring.SetSnapToPixelGrid then ring:SetSnapToPixelGrid(false) ring:SetTexelSnappingBias(0) end
     ring:SetSize(w * 1.8, w * 1.8)
     for _, atlas in ipairs(RINGS) do
         if ns.HasAtlas(atlas) then ring:SetAtlas(atlas) break end

@@ -1,5 +1,9 @@
 # Just A Good Flight Path
 
+## Unreleased
+
+- The picked flight point's gold ring is centred on the boot as it looks (it sat off to one side).
+
 ## 0.1.0-beta6
 
 - With Just A Good Map in the flight master window, its flight points win the hover and the click over quest
