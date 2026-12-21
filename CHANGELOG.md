@@ -1,5 +1,9 @@
 # Just A Good Flight Path
 
+## 0.1.0-beta8
+
+- Closing the flight master window no longer raises a Lua error, and it ends the flight master session as it should.
+
 ## 0.1.0-beta7
 
 - The picked flight point's gold ring is centred on the boot as it looks (it sat off to one side).

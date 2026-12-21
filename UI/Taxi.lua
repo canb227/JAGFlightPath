@@ -24,7 +24,7 @@ local ICONS = {
 }
 
 local slots, currentSlot = {}, nil
-local UseTaxiArt
+local UseTaxiArt, RestoreGame      -- (further down; the window's OnHide needs RestoreGame)
 local open = false
 local frame, mapInset, mapFrame, mapCanvas, mapOverlay, mapArt, scrollBox, searchBox, footer, sortDropdown
 local nodeButtons, lines = {}, {}
@@ -689,7 +689,7 @@ local function MuteGame(f)
     end
     Walk(f)
 end
-local function RestoreGame(f)
+RestoreGame = function(f)
     if f then f:SetAlpha(1) end
     for _, frame in ipairs(muted) do frame:EnableMouse(true) end
     wipe(muted)
